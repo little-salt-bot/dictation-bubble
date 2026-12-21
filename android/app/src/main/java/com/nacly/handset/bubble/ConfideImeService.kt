@@ -28,6 +28,7 @@ import android.widget.LinearLayout
 class ConfideImeService : InputMethodService() {
 
     private var micButton: Button? = null
+    @Volatile private var captured: android.view.inputmethod.InputConnection? = null
     /** Which view is built: true is the bar, false is the zero-height view. */
     private var barShown: Boolean? = null
     @Volatile private var showing = false
@@ -129,6 +130,7 @@ class ConfideImeService : InputMethodService() {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         showing = false
+        Log.i(TAG, "input view finished, connection=${currentInputConnection != null}")
         super.onFinishInputView(finishingInput)
     }
 
@@ -151,12 +153,22 @@ class ConfideImeService : InputMethodService() {
         }
     }
 
-    /** Puts the transcript in the field at the cursor. @return false when there is no field. */
+    /**
+     * Puts the transcript in the field at the cursor. @return false when there is no field.
+     *
+     * The connection is captured when the take starts: a long take can outlive the
+     * connection, and a field that is still focused is better served than a paste.
+     */
     fun commit(text: String): Boolean {
-        val connection = currentInputConnection ?: return false
-        connection.commitText(text, 1)
-        return true
+        val connection = currentInputConnection ?: captured
+        captured = null
+        if (connection == null) return false
+        return runCatching {
+            connection.commitText(text, 1)
+            true
+        }.getOrDefault(false)
     }
+
 
     private fun commitRaw(text: String) {
         currentInputConnection?.commitText(text, 1)
@@ -187,15 +199,29 @@ class ConfideImeService : InputMethodService() {
         @Volatile var instance: ConfideImeService? = null
             private set
 
-        /** The keyboard that is on screen right now, or null. */
-        val active: ConfideImeService? get() = instance?.takeIf { it.showing }
+        /** Remembers the live connection before a take starts. */
+        fun captureConnection() {
+            val ime = instance ?: return
+            ime.captured = ime.currentInputConnection
+        }
+
+        /** The keyboard can commit right now, or null.
+         *
+         * Not [showing]: a hidden bar makes the system finish the input view while
+         * the connection is still live, and a visible bar is no promise either. The
+         * connection is the thing commitText needs.
+         */
+        val active: ConfideImeService?
+            get() = instance?.takeIf {
+                it.currentInputConnection != null || it.captured != null
+            }
 
         /** Why [active] is null, for the delivery log. */
         val whyInactive: String
             get() = when {
                 instance == null -> "no instance"
-                !instance!!.showing -> "instance, view not showing"
-                else -> "active"
+                !instance!!.showing -> "instance, view not showing, no connection"
+                else -> "instance, view showing, no connection"
             }
     }
 }

@@ -89,6 +89,8 @@ class DictationService : Service() {
     }
 
     private fun startRecording() {
+        // The field is focused now: keep its connection for the end of the take.
+        ConfideImeService.captureConnection()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED
         ) {
