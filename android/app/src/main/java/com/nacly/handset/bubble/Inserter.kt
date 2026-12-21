@@ -49,10 +49,29 @@ object Inserter {
             Log.i(TAG, "pasted at cursor")
             return "paste"
         }
+        // Read the cursor before existingText(): its probe moves the selection to the end.
+        val cursor = runCatching { node.textSelectionStart }.getOrNull() ?: -1
         val existing = existingText(node)
-        val combined = if (existing.isEmpty()) text else appendTo(existing, text)
-        if (setText(node, combined)) {
-            Log.i(TAG, "typed into field (had ${existing.length} chars)")
+        val at = if (cursor in 0..existing.length) cursor else existing.length
+        val combined: String
+        val caret: Int
+        when {
+            existing.isEmpty() -> {
+                combined = text
+                caret = text.length
+            }
+            at == existing.length -> {
+                combined = appendTo(existing, text)
+                caret = combined.length
+            }
+            else -> {
+                // The cursor sits inside the text: put the transcript there, not at the end.
+                combined = existing.substring(0, at) + text + existing.substring(at)
+                caret = at + text.length
+            }
+        }
+        if (setText(node, combined, caret)) {
+            Log.i(TAG, "typed into field (had ${existing.length} chars, cursor at $at)")
             return "field"
         }
         Log.i(TAG, "field refused ACTION_SET_TEXT")
@@ -126,14 +145,14 @@ object Inserter {
         append(text)
     }
 
-    private fun setText(node: AccessibilityNodeInfo, combined: String): Boolean {
+    private fun setText(node: AccessibilityNodeInfo, combined: String, caret: Int): Boolean {
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, combined)
         }
         if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return false
         val selection = Bundle().apply {
-            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, combined.length)
-            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, combined.length)
+            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, caret)
+            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, caret)
         }
         node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selection)
         return true
