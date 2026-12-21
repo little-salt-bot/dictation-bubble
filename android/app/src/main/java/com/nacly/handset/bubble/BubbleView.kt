@@ -50,10 +50,10 @@ class BubbleView(
                 return
             }
             // Speech peaks sit well below full scale; x4 lets a normal voice reach the top.
-            val target = (MicLevel.value * 4f).coerceIn(0f, 1f)
+            val target = (MicLevel.value * 8f).coerceIn(0f, 1f)
             // Fast attack, slow release: a syllable swells the icon at once and the
             // gap between syllables lets it fall back instead of flickering.
-            swell = if (target > swell) swell + (target - swell) * 0.45f else swell * 0.85f
+            swell = if (target > swell) swell + (target - swell) * 0.6f else swell * 0.88f
             invalidate()
             choreographer.postFrameCallback(this)
         }
@@ -113,19 +113,21 @@ class BubbleView(
             BubbleState.Recording -> Color.parseColor("#D9534F")
             BubbleState.Busy -> Color.parseColor("#3F4A4E")
         }
-        canvas.drawCircle(cx, cy, radius - 2f * density, body)
+        // The disc breathes with the icon so the icon never spills outside it.
+        canvas.drawCircle(cx, cy, (radius - 2f * density) * (1f + 0.05f * swell), body)
 
         val bitmap = icon
         if (bitmap != null) {
-            // 1.25 keeps the largest icon inside the 2*radius window.
-            val side = radius * 1.55f * (1f + 0.25f * swell)
+            // Base 1.30 and up to 1.95 with the voice: the largest icon still fits
+            // inside the 2*radius window, and the pulse is easy to see.
+            val side = radius * 1.30f * (1f + 0.5f * swell)
             val dst = RectF(cx - side / 2f, cy - side / 2f, cx + side / 2f, cy + side / 2f)
             canvas.drawBitmap(bitmap, null, dst, iconPaint)
         }
 
         if (state == BubbleState.Recording) {
             stroke.color = Color.WHITE
-            canvas.drawCircle(cx, cy, (radius - 4f * density) * (1f + 0.06f * swell), stroke)
+            canvas.drawCircle(cx, cy, (radius - 4f * density) * (1f + 0.08f * swell), stroke)
         }
     }
 

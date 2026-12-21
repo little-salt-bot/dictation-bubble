@@ -198,7 +198,8 @@ fun SettingsScreen(
                         INSERT_CLIPBOARD to "Clipboard only (copies)",
                     ),
                     onSelect = { onChange(settings.copy(bubbleInsertMode = it)) },
-                    hint = "Typing never touches the clipboard. Paste inserts at the cursor; " +
+                    hint = "Focused field types the text. If the app hides the field's text, " +
+                        "it pastes at the cursor and the transcript stays on the clipboard. " +
                         "Android blocks clipboard reads, so the old clip cannot come back.",
                 )
                 RowDivider()

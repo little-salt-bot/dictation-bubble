@@ -49,9 +49,25 @@ object Inserter {
             Log.i(TAG, "pasted at cursor")
             return "paste"
         }
-        // Read the cursor before existingText(): its probe moves the selection to the end.
+        // Read the cursor before the content: the placeholder probe moves the selection.
         val cursor = runCatching { node.textSelectionStart }.getOrNull() ?: -1
-        val existing = existingText(node)
+        val content = readContent(node)
+        val existing = content.text
+        if (content.trusted && existing.isEmpty()) {
+            if (setText(node, text, text.length)) {
+                Log.i(TAG, "typed into empty field")
+                return "field"
+            }
+            Log.i(TAG, "field refused ACTION_SET_TEXT")
+            return "none"
+        }
+        // The app reports text it will not let us verify: a placeholder (Telegram) or a
+        // field whose selection cannot be probed. Pasting at the cursor reads nothing,
+        // so the placeholder cannot end up in front of the transcript.
+        if (!content.trusted && pasteAtCursor(node, context, text)) {
+            Log.i(TAG, "pasted at the cursor, field content unverified")
+            return "paste"
+        }
         val at = if (cursor in 0..existing.length) cursor else existing.length
         val combined: String
         val caret: Int
@@ -107,21 +123,36 @@ object Inserter {
         return true
     }
 
-    /** The field's real text, empty when the box is empty or shows its hint. */
-    private fun existingText(node: AccessibilityNodeInfo): String {
+    /** The field's content, and whether it can be trusted as real text. */
+    private data class FieldContent(val text: String, val trusted: Boolean)
+
+    /**
+     * Reads the field. [FieldContent.trusted] is false when the app reports text we
+     * cannot tell from a placeholder: the selection probe failed, and there is no hint
+     * to compare against.
+     */
+    private fun readContent(node: AccessibilityNodeInfo): FieldContent {
         val raw = runCatching { node.text?.toString() }.getOrNull().orEmpty()
-        if (raw.isEmpty()) return ""
+        if (raw.isEmpty()) return FieldContent("", true)
         val hint = runCatching { node.hintText?.toString() }.getOrNull()
         if (hint != null && raw == hint) {
             Log.i(TAG, "field text equals its hint (${raw.length} chars), treating as empty")
-            return ""
+            return FieldContent("", true)
+        }
+        // A hint that differs from the text means the app reports both: the text is real.
+        if (hint != null) {
+            Log.i(TAG, "field text ${raw.length} chars, hint=${hint.length}, trusted by hint")
+            return FieldContent(raw, true)
         }
         // No usable hint: ask the field where its cursor can go. A placeholder is not
         // content, so an empty box clamps the cursor to 0.
         val probe = probeCursorPosition(node)
         Log.i(TAG, "field text ${raw.length} chars, hint=${hint?.length ?: "none"}, cursor=$probe")
-        if (probe == 0) return ""
-        return raw
+        return when {
+            probe == 0 -> FieldContent("", true)
+            probe > 0 -> FieldContent(raw, true)
+            else -> FieldContent(raw, false)
+        }
     }
 
     /**
