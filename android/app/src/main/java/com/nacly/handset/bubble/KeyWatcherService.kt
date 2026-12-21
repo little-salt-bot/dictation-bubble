@@ -26,6 +26,9 @@ class KeyWatcherService : AccessibilityService() {
     private var bubble: BubbleView? = null
     private var keyboardVisible = false
     private var pending: Runnable? = null
+    // Set by Settings > Test bubble: the bubble is on screen with no keyboard behind
+    // it, so the keyboard rule must not remove it straight away. Times out instead.
+    private var manual = false
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -83,7 +86,11 @@ class KeyWatcherService : AccessibilityService() {
         if (!settings.bubbleKeyboardOnly) return
         pending?.let { handler.removeCallbacks(it) }
         val action = Runnable {
-            if (keyboardVisible) showBubble() else hideBubble()
+            if (keyboardVisible) {
+                showBubble()
+            } else if (!manual) {
+                hideBubble()
+            }
         }
         pending = action
         // Debounce: opening the keyboard sends a burst of window events.
@@ -99,15 +106,30 @@ class KeyWatcherService : AccessibilityService() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        manual = false
         hideBubble()
         DictationBus.listener = null
         if (instance === this) instance = null
         super.onDestroy()
     }
 
-    /** Settings > Test bubble: draw it now, without waiting for the keyboard. */
+    private val manualHide = Runnable {
+        if (!keyboardVisible) {
+            manual = false
+            hideBubble()
+        } else {
+            manual = false
+        }
+    }
+
+    /** Settings > Test bubble: draw it now for 8 seconds, then remove it. */
     fun showBubbleNow() {
         showBubble()
+        if (bubble == null) return
+        manual = true
+        handler.removeCallbacks(manualHide)
+        handler.postDelayed(manualHide, 8_000)
+        Log.i(TAG, "test bubble shown, hides in 8s")
     }
 
     private fun showBubble() {
@@ -191,6 +213,8 @@ class KeyWatcherService : AccessibilityService() {
     }
 
     private fun hideBubble() {
+        handler.removeCallbacks(manualHide)
+        manual = false
         val view = bubble ?: return
         bubble = null
         runCatching { getSystemService(WindowManager::class.java).removeViewImmediate(view) }
