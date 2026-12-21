@@ -2,7 +2,7 @@
 <!-- Dictation-only keyboard: one bar with a mic button. Typing goes through
      InputConnection.commitText, so text lands at the cursor with no clipboard. -->
 <input-method xmlns:android="http://schemas.android.com/apk/res/android"
-    android:settingsActivity="com.nacly.dctbubble.MainActivity"
+    android:settingsActivity="com.nacly.handset.MainActivity"
     android:supportsSwitchingToNextInputMethod="true">
     <subtype
         android:label="@string/ime_label"
