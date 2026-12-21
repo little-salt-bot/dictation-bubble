@@ -81,6 +81,9 @@ data class Settings(
     // Accessibility types into the focused field; clipboard leaves the text for Gboard's
     // clipboard chip.
     val bubbleInsertMode: String = INSERT_ACCESSIBILITY,
+    // Where the bubble was left, in screen pixels. -1 means "not placed yet".
+    val bubbleX: Int = -1,
+    val bubbleY: Int = -1,
 
     // Real-time text replacement overrides
     val replacements: List<ReplacementRule> = defaultReplacementRules(),
@@ -103,6 +106,8 @@ data class Settings(
         transcriptMode = if (transcriptMode == TRANSCRIPT_VERBATIM) TRANSCRIPT_VERBATIM else TRANSCRIPT_CLEAN,
         threads = threads.coerceIn(1, 8),
         bubbleInsertMode = if (bubbleInsertMode == INSERT_CLIPBOARD) INSERT_CLIPBOARD else INSERT_ACCESSIBILITY,
+        bubbleX = bubbleX.coerceAtLeast(-1),
+        bubbleY = bubbleY.coerceAtLeast(-1),
         replacements = replacements
             .let { if (allowBlankRules) it else it.filter { rule -> rule.source.isNotBlank() } }
             .take(MAX_RULES),
@@ -116,6 +121,8 @@ data class Settings(
         put("bubble_enabled", bubbleEnabled)
         put("bubble_keyboard_only", bubbleKeyboardOnly)
         put("bubble_insert_mode", bubbleInsertMode)
+        put("bubble_x", bubbleX)
+        put("bubble_y", bubbleY)
         put("replacements", JSONArray().apply {
             replacements.forEach { rule ->
                 put(JSONObject().apply {
@@ -162,6 +169,8 @@ data class Settings(
                 bubbleEnabled = raw.optBoolean("bubble_enabled", true),
                 bubbleKeyboardOnly = raw.optBoolean("bubble_keyboard_only", true),
                 bubbleInsertMode = raw.optString("bubble_insert_mode", INSERT_ACCESSIBILITY),
+                bubbleX = raw.optInt("bubble_x", -1),
+                bubbleY = raw.optInt("bubble_y", -1),
                 replacements = rules,
             ).validated()
         }

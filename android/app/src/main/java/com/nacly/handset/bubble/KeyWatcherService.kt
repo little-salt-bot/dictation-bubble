@@ -77,6 +77,9 @@ class KeyWatcherService : AccessibilityService() {
         keyboardVisible = visible
         Log.i(TAG, "keyboard ${if (visible) "shown" else "hidden"} via $source windows=${windowTypes()}")
         val settings = Settings.load(this)
+        // The bubble is about to be tapped: load the model now so the take does not
+        // wait for a 600 MB load. Runs on its own thread; no-op once loaded.
+        if (visible && settings.bubbleEnabled) DictationService.warmUp(this)
         if (!settings.bubbleKeyboardOnly) return
         pending?.let { handler.removeCallbacks(it) }
         val action = Runnable {
@@ -128,8 +131,13 @@ class KeyWatcherService : AccessibilityService() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (12 * density).toInt()
-            y = (resources.displayMetrics.heightPixels * 0.30f).toInt()
+            // Back where it was left last time, or the default spot on first run.
+            x = if (settings.bubbleX >= 0) settings.bubbleX else (12 * density).toInt()
+            y = if (settings.bubbleY >= 0) {
+                settings.bubbleY
+            } else {
+                (resources.displayMetrics.heightPixels * 0.30f).toInt()
+            }
         }
         view.onDrag = { dx, dy ->
             lp.x += dx.toInt()
@@ -137,16 +145,49 @@ class KeyWatcherService : AccessibilityService() {
             runCatching { wm.updateViewLayout(view, lp) }
         }
         view.onDrop = {
-            val screenWidth = resources.displayMetrics.widthPixels
-            lp.x = if (lp.x + view.width / 2 < screenWidth / 2) 0 else screenWidth - view.width
-            runCatching { wm.updateViewLayout(view, lp) }
+            snapAndSave(lp, view, wm)
         }
         runCatching { wm.addView(view, lp) }.onFailure {
             Log.e(TAG, "addView refused: ${it.message}")
             return
         }
         bubble = view
-        Log.i(TAG, "bubble added")
+        // A saved spot from another orientation or a smaller screen can be off-screen.
+        view.post { clampToScreen(lp, view, wm) }
+        Log.i(TAG, "bubble added at ${lp.x},${lp.y}")
+    }
+
+    /** Edge-snaps the bubble, keeps it on screen, and saves the spot for next time. */
+    private fun snapAndSave(
+        lp: WindowManager.LayoutParams,
+        view: BubbleView,
+        wm: WindowManager,
+    ) {
+        val screenWidth = resources.displayMetrics.widthPixels
+        lp.x = if (lp.x + view.width / 2 < screenWidth / 2) 0 else screenWidth - view.width
+        clampToScreen(lp, view, wm)
+        val settings = Settings.load(this).copy(bubbleX = lp.x, bubbleY = lp.y)
+        Settings.save(this, settings)
+        Log.i(TAG, "bubble placed at ${lp.x},${lp.y}")
+    }
+
+    private fun clampToScreen(
+        lp: WindowManager.LayoutParams,
+        view: BubbleView,
+        wm: WindowManager,
+    ) {
+        val metrics = resources.displayMetrics
+        val size = if (view.width > 0) view.width else (56 * metrics.density).toInt()
+        val height = if (view.height > 0) view.height else size
+        val maxX = (metrics.widthPixels - size).coerceAtLeast(0)
+        val maxY = (metrics.heightPixels - height).coerceAtLeast(0)
+        val x = lp.x.coerceIn(0, maxX)
+        val y = lp.y.coerceIn(0, maxY)
+        if (x != lp.x || y != lp.y) {
+            lp.x = x
+            lp.y = y
+            runCatching { wm.updateViewLayout(view, lp) }
+        }
     }
 
     private fun hideBubble() {

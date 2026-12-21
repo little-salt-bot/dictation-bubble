@@ -22,6 +22,7 @@ import com.nacly.handset.modelDir
 import com.nacly.handset.modelFilesPresent
 import com.nacly.handset.outgoingText
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -47,8 +48,8 @@ class DictationService : Service() {
         val manager = getSystemService(NotificationManager::class.java)
         if (manager.getNotificationChannel(CHANNEL) == null) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL, "Dictation", NotificationManager.IMPORTANCE_LOW).apply {
-                    description = "Dictation is listening"
+                NotificationChannel(CHANNEL, "Confide", NotificationManager.IMPORTANCE_LOW).apply {
+                    description = "Confide is listening"
                 }
             )
         }
@@ -93,6 +94,9 @@ class DictationService : Service() {
             finish()
             return
         }
+        // Load the model while the user is still talking: a cold load takes seconds
+        // and would otherwise land between the tap and the text.
+        warmUp(this)
         DictationBus.set(BubbleState.Recording)
         DictationTileService.refresh(this)
         Log.i(TAG, "listening")
@@ -114,7 +118,7 @@ class DictationService : Service() {
         val dir = modelDir(this)
         if (!modelFilesPresent(dir)) {
             Log.e(TAG, "model missing at $dir")
-            Toast.makeText(this, "Open Dictation Bubble once to download the model", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Open Confide once to download the model", Toast.LENGTH_LONG).show()
             finish()
             return
         }
@@ -127,7 +131,12 @@ class DictationService : Service() {
             }
             outcome.onSuccess { result ->
                 val text = outgoingText(result.text, settings)
-                Log.i(TAG, "heard ${result.text.length} chars in ${result.totalMs}ms")
+                Log.i(
+                    TAG,
+                    "heard ${result.text.length} chars in ${result.totalMs}ms " +
+                        "(fe=${result.feMs} enc=${result.encMs} dec=${result.decMs} " +
+                        "steps=${result.steps} audio=${result.audioMs}ms)"
+                )
                 if (text.isNotBlank()) deliver(text, settings)
             }.onFailure { Log.e(TAG, "transcribe failed: ${it.message}", it) }
             finish()
@@ -176,7 +185,7 @@ class DictationService : Service() {
     private fun buildNotification(text: String): Notification =
         NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("Dictation")
+            .setContentTitle("Confide")
             .setContentText(text)
             .setOngoing(true)
             .setSilent(true)
@@ -203,6 +212,35 @@ class DictationService : Service() {
 
         @Volatile private var appContext: Context? = null
         @Volatile private var transcriber: Transcriber? = null
+        private val warming = AtomicBoolean(false)
+
+        /**
+         * Loads the model in the background. Called when the keyboard opens and when a
+         * take starts, so the load overlaps the speech instead of following it. Safe
+         * to call from any thread and any number of times; no-op once loaded.
+         */
+        fun warmUp(context: Context) {
+            val app = context.applicationContext
+            appContext = app
+            if (transcriber != null || !warming.compareAndSet(false, true)) return
+            val dir = modelDir(app)
+            if (!modelFilesPresent(dir)) {
+                warming.set(false)
+                return
+            }
+            Thread({
+                try {
+                    val started = System.nanoTime()
+                    val engine = ensureTranscriber(dir, Settings.load(app).threads)
+                    Log.i(TAG, "model warm in ${(System.nanoTime() - started) / 1_000_000}ms")
+                    engine.warm()
+                } catch (t: Throwable) {
+                    Log.w(TAG, "warm-up failed: ${t.message}")
+                } finally {
+                    warming.set(false)
+                }
+            }, "confide-warm").start()
+        }
 
         /** One loaded engine for every take. Loading costs seconds and GB of RAM. */
         private fun ensureTranscriber(dir: File, threads: Int): Transcriber {

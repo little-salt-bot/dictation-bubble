@@ -47,7 +47,9 @@ class Transcriber private constructor(
      */
     fun transcribe(audio: FloatArray, language: String = "en", mode: String = "clean"): Result {
         val promptIds = buildPrompt(language, mode)
-        val audioMs = audio.size * 1000L / SAMPLE_RATE
+        // Leading and trailing silence costs encoder time and invites invented words.
+        val speech = trimSilence(audio)
+        val audioMs = speech.size * 1000L / SAMPLE_RATE
 
         var feMs = 0L
         var encMs = 0L
@@ -56,7 +58,7 @@ class Transcriber private constructor(
         val generated = ArrayList<Int>(64)
 
         val waveform = OnnxTensor.createTensor(
-            env, FloatBuffer.wrap(audio), longArrayOf(1, audio.size.toLong())
+            env, FloatBuffer.wrap(speech), longArrayOf(1, speech.size.toLong())
         )
         try {
             var t0 = System.nanoTime()
@@ -115,6 +117,60 @@ class Transcriber private constructor(
             steps = steps,
             audioMs = audioMs,
         )
+    }
+
+    /**
+     * Runs one half-second clip through the whole pipeline.
+     *
+     * The first inference of a session allocates its memory arenas and repacks
+     * quantized weights; on a phone that costs noticeably more than later runs. A
+     * warm-up hides it behind the user's speech instead of in front of the text.
+     */
+    fun warm() {
+        val started = System.nanoTime()
+        runCatching { transcribe(FloatArray(SAMPLE_RATE / 2)) }
+            .onSuccess { Log.i(TAG, "warm run in ${(System.nanoTime() - started) / 1_000_000}ms") }
+            .onFailure { Log.w(TAG, "warm run failed: ${it.message}") }
+    }
+
+    /**
+     * Drops silence off both ends, keeping 150 ms of air around the speech.
+     *
+     * A take is often tap, pause, talk, tap, pause, so half the audio can be room
+     * tone. The encoder costs time per frame, so that air is paid for twice: in the
+     * wait and in the risk of a quiet hallucinated word.
+     */
+    private fun trimSilence(audio: FloatArray): FloatArray {
+        val window = SAMPLE_RATE / 50 // 20 ms
+        if (audio.size < window * 10) return audio
+        val frames = audio.size / window
+        val rms = FloatArray(frames)
+        var peak = 0f
+        for (frame in 0 until frames) {
+            var sum = 0f
+            val base = frame * window
+            for (i in 0 until window) {
+                val v = audio[base + i]
+                sum += v * v
+            }
+            val value = kotlin.math.sqrt(sum / window)
+            rms[frame] = value
+            if (value > peak) peak = value
+        }
+        val floor = maxOf(0.004f, peak * 0.08f)
+        var first = 0
+        while (first < frames && rms[first] < floor) first++
+        if (first == frames) return audio // nothing above the floor: leave it as recorded
+        var last = frames - 1
+        while (last > first && rms[last] < floor) last--
+        val pad = 7 // 140 ms
+        val start = (first - pad).coerceAtLeast(0) * window
+        val end = ((last + 1 + pad).coerceAtMost(frames)) * window
+        val spokenMs = (end - start) * 1000L / SAMPLE_RATE
+        val totalMs = audio.size * 1000L / SAMPLE_RATE
+        if (end - start >= audio.size) return audio
+        Log.i(TAG, "trimmed silence: $totalMs ms -> $spokenMs ms")
+        return audio.copyOfRange(start, end)
     }
 
     /** Greedy loop with the cache held in the previous run's result. */
