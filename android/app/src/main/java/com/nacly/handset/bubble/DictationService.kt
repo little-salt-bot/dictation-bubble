@@ -1,0 +1,219 @@
+package com.nacly.handset.bubble
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.util.Log
+import android.widget.Toast
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.nacly.handset.AudioCapture
+import com.nacly.handset.Settings
+import com.nacly.handset.Transcriber
+import com.nacly.handset.modelDir
+import com.nacly.handset.modelFilesPresent
+import com.nacly.handset.outgoingText
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * One take: record, transcribe with Cohere on the phone, put the text where the
+ * bubble's contract says. Started by the bubble tap or the Quick Settings tile,
+ * both of which send ACTION_TOGGLE; the state in DictationBus decides what the
+ * toggle means.
+ */
+class DictationService : Service() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val capture = AudioCapture()
+    private var foreground = false
+
+    override fun onCreate() {
+        super.onCreate()
+        appContext = applicationContext
+        val manager = getSystemService(NotificationManager::class.java)
+        if (manager.getNotificationChannel(CHANNEL) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL, "Dictation", NotificationManager.IMPORTANCE_LOW).apply {
+                    description = "Dictation is listening"
+                }
+            )
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action ?: ACTION_TOGGLE) {
+            ACTION_TOGGLE -> toggle()
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun toggle() {
+        when (DictationBus.state) {
+            BubbleState.Idle -> startRecording()
+            BubbleState.Recording -> stopAndTranscribe()
+            BubbleState.Busy -> Unit
+        }
+    }
+
+    private fun startRecording() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            Log.e(TAG, "no microphone permission")
+            finish()
+            return
+        }
+        if (!enterForeground()) {
+            finish()
+            return
+        }
+        if (!capture.start()) {
+            Log.e(TAG, "microphone refused to start")
+            finish()
+            return
+        }
+        DictationBus.set(BubbleState.Recording)
+        DictationTileService.refresh(this)
+        Log.i(TAG, "listening")
+    }
+
+    private fun stopAndTranscribe() {
+        if (DictationBus.state != BubbleState.Recording) return
+        val samples = capture.stop()
+        DictationBus.set(BubbleState.Busy)
+        DictationTileService.refresh(this)
+        updateNotification("Transcribing")
+        Log.i(TAG, "stopped: ${samples.size} samples")
+        if (samples.size < MIN_SAMPLES) {
+            Log.i(TAG, "too short")
+            finish()
+            return
+        }
+        val settings = Settings.load(this)
+        val dir = modelDir(this)
+        if (!modelFilesPresent(dir)) {
+            Log.e(TAG, "model missing at $dir")
+            Toast.makeText(this, "Open Dictation Bubble once to download the model", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
+        scope.launch {
+            val outcome = withContext(Dispatchers.Default) {
+                runCatching {
+                    ensureTranscriber(dir, settings.threads)
+                        .transcribe(samples, settings.language, settings.transcriptMode)
+                }
+            }
+            outcome.onSuccess { result ->
+                val text = outgoingText(result.text, settings)
+                Log.i(TAG, "heard ${result.text.length} chars in ${result.totalMs}ms")
+                if (text.isNotBlank()) deliver(text, settings)
+            }.onFailure { Log.e(TAG, "transcribe failed: ${it.message}", it) }
+            finish()
+        }
+    }
+
+    private fun deliver(text: String, settings: Settings) {
+        val accessibility = KeyWatcherService.instance
+        val how = if (accessibility != null) {
+            accessibility.insert(text, settings.bubbleInsertMode)
+        } else {
+            Inserter.copyToClipboard(this, text)
+            "clipboard"
+        }
+        Log.i(TAG, "delivered=$how chars=${text.length}")
+        if (how == "clipboard") {
+            Toast.makeText(this, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun enterForeground(): Boolean {
+        if (foreground) return true
+        val notification = buildNotification("Listening")
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            } else {
+                startForeground(NOTIF_ID, notification)
+            }
+            foreground = true
+            true
+        } catch (t: Throwable) {
+            // Android 14+ while-in-use: a background start is refused with a
+            // SecurityException. The caller falls back to GateActivity.
+            Log.e(TAG, "foreground start refused: ${t.message}")
+            false
+        }
+    }
+
+    private fun updateNotification(text: String) {
+        runCatching {
+            getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification(text))
+        }
+    }
+
+    private fun buildNotification(text: String): Notification =
+        NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentTitle("Dictation")
+            .setContentText(text)
+            .setOngoing(true)
+            .setSilent(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .build()
+
+    private fun finish() {
+        DictationBus.set(BubbleState.Idle)
+        DictationTileService.refresh(this)
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        foreground = false
+        stopSelf()
+    }
+
+    companion object {
+        private const val TAG = "DictationService"
+        private const val CHANNEL = "dictation"
+        private const val NOTIF_ID = 41
+
+        /** 0.5 s at 16 kHz: below this there is nothing to transcribe. */
+        private const val MIN_SAMPLES = 8_000
+
+        const val ACTION_TOGGLE = "com.nacly.dctbubble.action.TOGGLE"
+
+        @Volatile private var appContext: Context? = null
+        @Volatile private var transcriber: Transcriber? = null
+
+        /** One loaded engine for every take. Loading costs seconds and GB of RAM. */
+        private fun ensureTranscriber(dir: File, threads: Int): Transcriber {
+            transcriber?.let { return it }
+            synchronized(this) {
+                transcriber?.let { return it }
+                val context = appContext ?: error("service not created")
+                val loaded = Transcriber.load(context, dir, threads)
+                transcriber = loaded
+                return loaded
+            }
+        }
+    }
+}

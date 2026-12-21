@@ -57,6 +57,10 @@ const val SEND_SHARE = "share"
 const val PTT_HOLD = "hold"
 const val PTT_TOGGLE = "toggle"
 
+/** How the bubble puts its text into the field. */
+const val INSERT_ACCESSIBILITY = "accessibility"
+const val INSERT_CLIPBOARD = "clipboard"
+
 const val MAX_RULES = 2000
 const val MAX_PATTERN_LENGTH = 256
 
@@ -96,6 +100,15 @@ data class Settings(
     // transcript as a second card, which made the two compete for attention.
     val showTiming: Boolean = false,
 
+    // Bubble: the floating mic the accessibility service draws while the keyboard is open.
+    val bubbleEnabled: Boolean = true,
+    // On: the bubble appears only when an IME window is up. Off: it stays while the
+    // accessibility service is on.
+    val bubbleKeyboardOnly: Boolean = true,
+    // Accessibility types into the focused field; clipboard leaves the text for Gboard's
+    // clipboard chip.
+    val bubbleInsertMode: String = INSERT_ACCESSIBILITY,
+
     // Real-time text replacement overrides
     val replacements: List<ReplacementRule> = defaultReplacementRules(),
 ) {
@@ -118,6 +131,7 @@ data class Settings(
         threads = threads.coerceIn(1, 8),
         sendTarget = if (sendTarget in setOf(SEND_PAD, SEND_CLIPBOARD, SEND_SHARE)) sendTarget else SEND_PAD,
         pttMode = if (pttMode == PTT_TOGGLE) PTT_TOGGLE else PTT_HOLD,
+        bubbleInsertMode = if (bubbleInsertMode == INSERT_CLIPBOARD) INSERT_CLIPBOARD else INSERT_ACCESSIBILITY,
         replacements = replacements
             .let { if (allowBlankRules) it else it.filter { rule -> rule.source.isNotBlank() } }
             .take(MAX_RULES),
@@ -134,6 +148,9 @@ data class Settings(
         put("edit_before_send", editBeforeSend)
         put("ptt_mode", pttMode)
         put("show_timing", showTiming)
+        put("bubble_enabled", bubbleEnabled)
+        put("bubble_keyboard_only", bubbleKeyboardOnly)
+        put("bubble_insert_mode", bubbleInsertMode)
         put("replacements", JSONArray().apply {
             replacements.forEach { rule ->
                 put(JSONObject().apply {
@@ -183,6 +200,9 @@ data class Settings(
                 editBeforeSend = raw.optBoolean("edit_before_send", false),
                 pttMode = raw.optString("ptt_mode", PTT_HOLD),
                 showTiming = raw.optBoolean("show_timing", false),
+                bubbleEnabled = raw.optBoolean("bubble_enabled", true),
+                bubbleKeyboardOnly = raw.optBoolean("bubble_keyboard_only", true),
+                bubbleInsertMode = raw.optString("bubble_insert_mode", INSERT_ACCESSIBILITY),
                 replacements = rules,
             ).validated()
         }

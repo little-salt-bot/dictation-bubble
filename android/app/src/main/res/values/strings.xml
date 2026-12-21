@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Dictation Handset</string>
+    <string name="app_name">Dictation Bubble</string>
+    <string name="accessibility_label">Dictation Bubble</string>
+    <string name="accessibility_description">Shows the dictation bubble while the keyboard is open and types the transcript into the focused field.</string>
+    <string name="tile_label">Dictate</string>
 </resources>

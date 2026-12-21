@@ -1,5 +1,7 @@
 package com.nacly.handset
 
+import android.content.Intent
+import android.provider.Settings as AndroidSettings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -214,6 +217,48 @@ fun SettingsScreen(
                     ),
                     onSelect = { onChange(settings.copy(pttMode = it)) },
                     hint = "Hold ignores stray taps. Tap suits hands that cannot hold.",
+                )
+            }
+
+            // ---- Bubble ----
+            val bubbleContext = LocalContext.current
+            val accessibilityOn = remember(bubbleContext) {
+                AndroidSettings.Secure.getString(
+                    bubbleContext.contentResolver,
+                    AndroidSettings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+                ).orEmpty().contains(bubbleContext.packageName)
+            }
+            SettingsGroup("Bubble") {
+                SwitchRow(
+                    label = "Show bubble with keyboard",
+                    hint = "A floating mic while the keyboard is open. Needs the accessibility service.",
+                    checked = settings.bubbleEnabled,
+                    onChange = { onChange(settings.copy(bubbleEnabled = it)) },
+                )
+                RowDivider()
+                SwitchRow(
+                    label = "Bubble only with keyboard",
+                    hint = "Off: the bubble stays while the accessibility service is on.",
+                    checked = settings.bubbleKeyboardOnly,
+                    onChange = { onChange(settings.copy(bubbleKeyboardOnly = it)) },
+                )
+                RowDivider()
+                PickerRow(
+                    label = "Bubble text goes to",
+                    value = if (settings.bubbleInsertMode == INSERT_CLIPBOARD) "Clipboard" else "Focused field",
+                    options = listOf(
+                        INSERT_ACCESSIBILITY to "Focused field (accessibility)",
+                        INSERT_CLIPBOARD to "Clipboard",
+                    ),
+                    onSelect = { onChange(settings.copy(bubbleInsertMode = it)) },
+                )
+                RowDivider()
+                NavigationRow(
+                    label = "Accessibility service",
+                    value = if (accessibilityOn) "On" else "Off — tap to enable",
+                    onClick = {
+                        bubbleContext.startActivity(Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS))
+                    },
                 )
             }
 

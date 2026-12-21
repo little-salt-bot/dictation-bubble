@@ -92,9 +92,6 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val MODEL_BASE =
-    "https://github.com/little-salt-bot/dictation-handset-models/releases/download/model-v1"
-
 private const val SAMPLE_RATE = 16_000
 
 /** Remembered pad address, so a restart does not need a name lookup or a scan. */
@@ -129,6 +126,7 @@ class MainActivity : ComponentActivity() {
             Manifest.permission.RECORD_AUDIO,
             Manifest.permission.BLUETOOTH_SCAN,
             Manifest.permission.BLUETOOTH_CONNECT,
+            Manifest.permission.POST_NOTIFICATIONS,
         ).filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
@@ -1011,9 +1009,6 @@ private class EngineHolder {
     var transcriber: Transcriber? = null
 }
 
-private fun modelFilesPresent(dir: File): Boolean =
-    listOf("encoder_int8.onnx", "decoder_cached_int8.onnx").all { File(dir, it).length() > 1_000_000 }
-
 private suspend fun pickPad(pad: PadClient, prefs: android.content.SharedPreferences): BluetoothDevice? {
     for (device in padCandidates(pad, prefs)) {
         // connect() does discovery and fails if the manager service is missing, so a
@@ -1051,44 +1046,4 @@ private suspend fun padCandidates(
     bonded.forEach(candidates::add)
     Log.i("PadClient", "candidates=${candidates.size} bonded=${bonded.size}")
     return candidates.toList()
-}
-
-private suspend fun downloadModel(
-    context: Context,
-    dir: File,
-    onProgress: (Float) -> Unit,
-): Boolean = withContext(Dispatchers.IO) {
-    val files = listOf("encoder_int8.onnx", "decoder_cached_int8.onnx")
-    var totalKnown = 0L
-    for (name in files) {
-        val target = File(dir, name)
-        if (target.length() > 1_000_000) continue
-        val connection = (URL("$MODEL_BASE/$name").openConnection() as HttpURLConnection).apply {
-            connectTimeout = 20_000
-            readTimeout = 60_000
-        }
-        try {
-            if (connection.responseCode !in 200..299) return@withContext false
-            val expected = connection.contentLengthLong
-            val temp = File(dir, "$name.part")
-            connection.inputStream.use { input ->
-                temp.outputStream().use { output ->
-                    val buffer = ByteArray(1 shl 16)
-                    var written = 0L
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        output.write(buffer, 0, read)
-                        written += read
-                        if (expected > 0) onProgress((written.toFloat() / expected).coerceIn(0f, 1f))
-                    }
-                    totalKnown += written
-                }
-            }
-            if (!temp.renameTo(target)) return@withContext false
-        } finally {
-            connection.disconnect()
-        }
-    }
-    true
 }

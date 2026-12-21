@@ -19,3 +19,6 @@ build/
 tests/a.out
 __pycache__/
 android/.kotlin/
+
+# Local plans
+.hermes/
