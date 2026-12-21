@@ -229,9 +229,20 @@ fun SettingsScreen(
                     },
                 )
                 RowDivider()
+                val imm = bubbleContext.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                val imeListed = remember {
+                    imm?.inputMethodList?.any { it.packageName == bubbleContext.packageName } == true
+                }
+                val imeEnabled = remember {
+                    imm?.enabledInputMethodList?.any { it.packageName == bubbleContext.packageName } == true
+                }
                 NavigationRow(
                     label = "Confide keyboard (IME)",
-                    value = "Enable in system settings",
+                    value = when {
+                        imeEnabled -> "On — switch keyboards to pick it"
+                        imeListed -> "Off — tap, then Manage on-screen keyboards"
+                        else -> "Not listed by the system"
+                    },
                     onClick = {
                         bubbleContext.startActivity(Intent(AndroidSettings.ACTION_INPUT_METHOD_SETTINGS))
                     },

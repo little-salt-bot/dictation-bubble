@@ -3,6 +3,7 @@ package com.nacly.handset
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -55,11 +56,19 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestPermissions()
+        logKeyboards()
         setContent {
             HandsetTheme {
                 ConfideApp()
             }
         }
+    }
+
+    private fun logKeyboards() {
+        val imm = getSystemService(android.view.inputmethod.InputMethodManager::class.java) ?: return
+        val listed = imm.inputMethodList.map { it.id }
+        val enabled = imm.enabledInputMethodList.map { it.id }
+        Log.i("Confide", "Keyboards listed=$listed enabled=$enabled")
     }
 
     private fun requestPermissions() {
