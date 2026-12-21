@@ -161,12 +161,9 @@ class DictationService : Service() {
     private fun deliver(text: String, settings: Settings) {
         val accessibility = KeyWatcherService.instance
         val keyboard = ConfideImeService.active
-        val committed = keyboard != null && keyboard.commit(text)
-        if (keyboard == null) {
-            Log.i(TAG, "ime not active: ${ConfideImeService.whyInactive}")
-        } else if (!committed) {
-            Log.i(TAG, "ime commit refused: no input connection")
-        }
+        val failure = if (keyboard == null) ConfideImeService.whyInactive else keyboard.commit(text)
+        val committed = failure == null
+        if (failure != null) Log.i(TAG, "ime did not commit: $failure")
         val how = when {
             // Clipboard only: the picker says so, so do exactly that.
             settings.bubbleInsertMode == com.nacly.handset.INSERT_CLIPBOARD -> {
@@ -179,7 +176,7 @@ class DictationService : Service() {
             // Paste fallback off: the bubble will not touch the clipboard, so a take
             // that cannot commit goes nowhere and says so.
             !settings.pasteFallback -> {
-                Log.i(TAG, "paste fallback is off: the take goes nowhere")
+                Log.i(TAG, "paste fallback is off, take goes nowhere: $failure")
                 "blocked"
             }
             accessibility != null -> accessibility.insert(text, settings.bubbleInsertMode)
@@ -194,7 +191,7 @@ class DictationService : Service() {
             "none" -> Toast.makeText(this, "No text field to type into", Toast.LENGTH_SHORT).show()
             "blocked" -> Toast.makeText(
                 this,
-                "Paste is off and the Confide keyboard is not active",
+                "Paste is off. Keyboard: $failure",
                 Toast.LENGTH_LONG,
             ).show()
         }

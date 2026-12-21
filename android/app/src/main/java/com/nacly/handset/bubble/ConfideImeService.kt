@@ -154,19 +154,19 @@ class ConfideImeService : InputMethodService() {
     }
 
     /**
-     * Puts the transcript in the field at the cursor. @return false when there is no field.
+     * Puts the transcript in the field at the cursor. @return null on success, else why.
      *
      * The connection is captured when the take starts: a long take can outlive the
      * connection, and a field that is still focused is better served than a paste.
      */
-    fun commit(text: String): Boolean {
+    fun commit(text: String): String? {
         val connection = currentInputConnection ?: captured
         captured = null
-        if (connection == null) return false
+        if (connection == null) return "no connection"
         return runCatching {
             connection.commitText(text, 1)
-            true
-        }.getOrDefault(false)
+            null
+        }.getOrElse { "commit threw ${it.javaClass.simpleName}: ${it.message}" }
     }
 
 
