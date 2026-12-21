@@ -155,66 +155,6 @@ fun SettingsScreen(
                 )
             }
 
-            // ---- Output ----
-            SettingsGroup("Output") {
-                SwitchRow(
-                    label = "Edit before sending",
-                    hint = "Text lands in a text box you can edit, then Send. " +
-                        "Type in it and send with no audio too.",
-                    checked = settings.editBeforeSend,
-                    onChange = { onChange(settings.copy(editBeforeSend = it)) },
-                )
-                RowDivider()
-                PickerRow(
-                    label = "Send transcript to",
-                    value = if (settings.sendTarget == SEND_SHARE) "Share sheet" else "Clipboard",
-                    options = listOf(
-                        SEND_CLIPBOARD to "Clipboard",
-                        SEND_SHARE to "Share sheet",
-                    ),
-                    onSelect = { onChange(settings.copy(sendTarget = it)) },
-                )
-                RowDivider()
-                SwitchRow(
-                    label = "Append trailing space",
-                    hint = "One space after the text, so the next word does not run on.",
-                    checked = settings.appendTrailingSpace,
-                    onChange = { onChange(settings.copy(appendTrailingSpace = it)) },
-                )
-                RowDivider()
-                SwitchRow(
-                    label = "Press Enter after sending",
-                    hint = "Off: the text waits in the field on the computer.",
-                    checked = settings.enterAfter,
-                    onChange = { onChange(settings.copy(enterAfter = it)) },
-                )
-                RowDivider()
-                SwitchRow(
-                    label = "Send automatically",
-                    hint = if (settings.editBeforeSend) {
-                        "Not used while Edit before sending is on."
-                    } else {
-                        "Off: the transcript waits, and a Send button appears under it."
-                    },
-                    checked = settings.autoSend,
-                    onChange = { onChange(settings.copy(autoSend = it)) },
-                )
-            }
-
-            // ---- Input ----
-            SettingsGroup("Input") {
-                PickerRow(
-                    label = "Dictation button",
-                    value = if (settings.pttMode == PTT_TOGGLE) "Tap to start" else "Hold to talk",
-                    options = listOf(
-                        PTT_HOLD to "Hold to talk, release to send",
-                        PTT_TOGGLE to "Tap to start, tap again to send",
-                    ),
-                    onSelect = { onChange(settings.copy(pttMode = it)) },
-                    hint = "Hold ignores stray taps. Tap suits hands that cannot hold.",
-                )
-            }
-
             // ---- Bubble ----
             val bubbleContext = LocalContext.current
             val accessibilityOn = remember(bubbleContext) {
@@ -248,6 +188,13 @@ fun SettingsScreen(
                     onSelect = { onChange(settings.copy(bubbleInsertMode = it)) },
                 )
                 RowDivider()
+                SwitchRow(
+                    label = "Append trailing space",
+                    hint = "One space after the text, so the next word does not run on.",
+                    checked = settings.appendTrailingSpace,
+                    onChange = { onChange(settings.copy(appendTrailingSpace = it)) },
+                )
+                RowDivider()
                 NavigationRow(
                     label = "Accessibility service",
                     value = if (accessibilityOn) "On" else "Off — tap to enable",
@@ -255,15 +202,22 @@ fun SettingsScreen(
                         bubbleContext.startActivity(Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS))
                     },
                 )
-            }
-
-            // ---- Advanced ----
-            SettingsGroup("Advanced") {
-                SwitchRow(
-                    label = "Show transcription timing",
-                    hint = "Adds the encoder and decoder timings under the transcript.",
-                    checked = settings.showTiming,
-                    onChange = { onChange(settings.copy(showTiming = it)) },
+                RowDivider()
+                NavigationRow(
+                    label = "Test bubble",
+                    value = if (accessibilityOn) "Show the bubble now" else "Turn the accessibility service on first",
+                    onClick = {
+                        val service = com.nacly.handset.bubble.KeyWatcherService.instance
+                        if (service != null) {
+                            service.showBubbleNow()
+                        } else {
+                            android.widget.Toast.makeText(
+                                bubbleContext,
+                                "Accessibility service is not running",
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    },
                 )
             }
 

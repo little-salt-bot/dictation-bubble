@@ -1,6 +1,7 @@
 package com.nacly.handset.bubble
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Intent
 import android.graphics.PixelFormat
 import android.os.Handler
@@ -17,8 +18,7 @@ import com.nacly.handset.Settings
  *
  * The bubble is a TYPE_ACCESSIBILITY_OVERLAY window. An enabled accessibility
  * service may add that type without the "Display over other apps" grant, so this
- * is the only special permission the app asks for. Bubbles need this service for
- * keyboard detection anyway.
+ * is the only special permission the app asks for.
  */
 class KeyWatcherService : AccessibilityService() {
 
@@ -30,19 +30,52 @@ class KeyWatcherService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
-        Log.i(TAG, "connected")
+        val info = serviceInfo
+        Log.i(TAG, "connected flags=${info?.flags} events=${info?.eventTypes}")
+        // Set the flags at runtime as well as in the XML. Without
+        // FLAG_RETRIEVE_INTERACTIVE_WINDOWS getWindows() is empty, and some
+        // builds drop the XML values on a rebind.
+        runCatching {
+            serviceInfo = serviceInfo?.also { info ->
+                info.flags = info.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
+                    AccessibilityEvent.TYPE_WINDOWS_CHANGED
+                info.notificationTimeout = 100
+            }
+        }.onFailure { Log.e(TAG, "serviceInfo update failed: ${it.message}") }
         DictationBus.listener = { state -> bubble?.state = state }
         if (!Settings.load(this).bubbleKeyboardOnly) showBubble()
+        // Belt and braces: the fallback poll below is cheap (one binder call per
+        // half second) and guarantees the bubble appears even when a build stops
+        // delivering TYPE_WINDOWS_CHANGED to accessibility services.
+        handler.postDelayed(poll, 500)
+    }
+
+    private val poll = object : Runnable {
+        override fun run() {
+            val visible = runCatching {
+                windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            }.getOrNull()
+            if (visible != null) onKeyboard(visible, "poll")
+            handler.postDelayed(this, 500)
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
-        val visible = runCatching {
-            windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
-        }.getOrDefault(false)
+        val list = runCatching { windows }.getOrNull()
+        val visible = if (list != null && list.isNotEmpty()) {
+            list.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+        } else {
+            event.className?.toString() == "android.inputmethodservice.SoftInputWindow"
+        }
+        onKeyboard(visible, "event ${event.eventType}")
+    }
+
+    private fun onKeyboard(visible: Boolean, source: String) {
         if (visible == keyboardVisible) return
         keyboardVisible = visible
-        Log.i(TAG, "keyboard ${if (visible) "shown" else "hidden"}")
+        Log.i(TAG, "keyboard ${if (visible) "shown" else "hidden"} via $source windows=${windowTypes()}")
         val settings = Settings.load(this)
         if (!settings.bubbleKeyboardOnly) return
         pending?.let { handler.removeCallbacks(it) }
@@ -52,6 +85,11 @@ class KeyWatcherService : AccessibilityService() {
         pending = action
         // Debounce: opening the keyboard sends a burst of window events.
         handler.postDelayed(action, 250)
+    }
+
+    private fun windowTypes(): String {
+        val list = runCatching { windows }.getOrNull() ?: return "none"
+        return list.joinToString(",") { "${it.type}:${it.root?.packageName}" }
     }
 
     override fun onInterrupt() = Unit
@@ -64,10 +102,18 @@ class KeyWatcherService : AccessibilityService() {
         super.onDestroy()
     }
 
+    /** Settings > Test bubble: draw it now, without waiting for the keyboard. */
+    fun showBubbleNow() {
+        showBubble()
+    }
+
     private fun showBubble() {
         if (bubble != null) return
         val settings = Settings.load(this)
-        if (!settings.bubbleEnabled) return
+        if (!settings.bubbleEnabled) {
+            Log.i(TAG, "bubble disabled in settings")
+            return
+        }
         val view = BubbleView(this) { toggleDictation() }
         view.state = DictationBus.state
         view.contentDescription = "Dictate"
@@ -100,12 +146,14 @@ class KeyWatcherService : AccessibilityService() {
             return
         }
         bubble = view
+        Log.i(TAG, "bubble added")
     }
 
     private fun hideBubble() {
         val view = bubble ?: return
         bubble = null
         runCatching { getSystemService(WindowManager::class.java).removeViewImmediate(view) }
+        Log.i(TAG, "bubble removed")
     }
 
     private fun toggleDictation() {

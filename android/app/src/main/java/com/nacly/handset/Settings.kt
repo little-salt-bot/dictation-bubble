@@ -50,12 +50,6 @@ val LANGUAGES: Map<String, String> = linkedMapOf(
 const val TRANSCRIPT_CLEAN = "clean"
 const val TRANSCRIPT_VERBATIM = "verbatim"
 
-const val SEND_CLIPBOARD = "clipboard"
-const val SEND_SHARE = "share"
-
-const val PTT_HOLD = "hold"
-const val PTT_TOGGLE = "toggle"
-
 /** How the bubble puts its text into the field. */
 const val INSERT_ACCESSIBILITY = "accessibility"
 const val INSERT_CLIPBOARD = "clipboard"
@@ -77,27 +71,7 @@ data class Settings(
     val threads: Int = 4,
 
     // Output
-    val sendTarget: String = SEND_CLIPBOARD,
     val appendTrailingSpace: Boolean = true,
-    // Off by default: the text lands on the computer and waits there, so nothing
-    // is submitted until Enter is pressed - on the computer, or by turning this
-    // on. A physical Enter key on the device will use the same path.
-    val enterAfter: Boolean = false,
-    // On by default: the main screen no longer has a manual send button, so a take has
-    // to reach its target on its own or the text would sit in the card and go nowhere.
-    val autoSend: Boolean = true,
-    // Off by default: a take goes straight to its target. On: the transcript lands
-    // in an editable box and only leaves when Send is tapped, and the box accepts
-    // typed text with no audio at all.
-    val editBeforeSend: Boolean = false,
-
-    // Input
-    val pttMode: String = PTT_HOLD,
-
-    // Advanced
-    // Off by default: the timing block is diagnostic output and used to sit under the
-    // transcript as a second card, which made the two compete for attention.
-    val showTiming: Boolean = false,
 
     // Bubble: the floating mic the accessibility service draws while the keyboard is open.
     val bubbleEnabled: Boolean = true,
@@ -128,8 +102,6 @@ data class Settings(
         language = if (LANGUAGES.containsKey(language)) language else "en",
         transcriptMode = if (transcriptMode == TRANSCRIPT_VERBATIM) TRANSCRIPT_VERBATIM else TRANSCRIPT_CLEAN,
         threads = threads.coerceIn(1, 8),
-        sendTarget = if (sendTarget == SEND_SHARE) SEND_SHARE else SEND_CLIPBOARD,
-        pttMode = if (pttMode == PTT_TOGGLE) PTT_TOGGLE else PTT_HOLD,
         bubbleInsertMode = if (bubbleInsertMode == INSERT_CLIPBOARD) INSERT_CLIPBOARD else INSERT_ACCESSIBILITY,
         replacements = replacements
             .let { if (allowBlankRules) it else it.filter { rule -> rule.source.isNotBlank() } }
@@ -140,13 +112,7 @@ data class Settings(
         put("language", language)
         put("transcript_mode", transcriptMode)
         put("threads", threads)
-        put("send_target", sendTarget)
         put("append_trailing_space", appendTrailingSpace)
-        put("enter_after", enterAfter)
-        put("auto_send", autoSend)
-        put("edit_before_send", editBeforeSend)
-        put("ptt_mode", pttMode)
-        put("show_timing", showTiming)
         put("bubble_enabled", bubbleEnabled)
         put("bubble_keyboard_only", bubbleKeyboardOnly)
         put("bubble_insert_mode", bubbleInsertMode)
@@ -192,13 +158,7 @@ data class Settings(
                 language = raw.optString("language", "en"),
                 transcriptMode = raw.optString("transcript_mode", TRANSCRIPT_CLEAN),
                 threads = raw.optInt("threads", 4),
-                sendTarget = raw.optString("send_target", SEND_CLIPBOARD),
                 appendTrailingSpace = raw.optBoolean("append_trailing_space", true),
-                enterAfter = raw.optBoolean("enter_after", false),
-                autoSend = raw.optBoolean("auto_send", true),
-                editBeforeSend = raw.optBoolean("edit_before_send", false),
-                pttMode = raw.optString("ptt_mode", PTT_HOLD),
-                showTiming = raw.optBoolean("show_timing", false),
                 bubbleEnabled = raw.optBoolean("bubble_enabled", true),
                 bubbleKeyboardOnly = raw.optBoolean("bubble_keyboard_only", true),
                 bubbleInsertMode = raw.optString("bubble_insert_mode", INSERT_ACCESSIBILITY),
@@ -301,7 +261,7 @@ private fun unescapeReplacement(text: String): String {
 }
 
 /**
- * Final text handed to the pad, clipboard or share sheet.
+ * Final text handed to the field or the clipboard.
  *
  * Order matches the desktop pipeline: ASR text -> replacements -> trailing space.
  */
@@ -310,9 +270,6 @@ fun outgoingText(text: String, settings: Settings): String {
     if (out.isEmpty()) return out
     // A replacement may itself end in a newline, so only add the space to a single line.
     if (settings.appendTrailingSpace && !out.endsWith("\n")) out += " "
-    // The Enter gate: type the text, then press Enter on the computer. Without
-    // this the text sits in the field until you press Enter yourself.
-    if (settings.enterAfter && !out.endsWith("\n")) out += "\n"
     return out
 }
 
