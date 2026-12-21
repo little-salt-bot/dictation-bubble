@@ -1,8 +1,18 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// Signing secrets live in local.properties (gitignored), same pattern as card-total.
+val localProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+fun prop(key: String): String? =
+    localProps.getProperty(key)?.takeIf { it.isNotBlank() && !it.startsWith("__") }
 
 android {
     namespace = "com.nacly.handset"
@@ -21,9 +31,26 @@ android {
         }
     }
 
+    signingConfigs {
+        val ksPath = prop("DCTBUBBLE_STORE_FILE")
+        val storePass = prop("DCTBUBBLE_STORE_PASSWORD")
+        val alias = prop("DCTBUBBLE_KEY_ALIAS")
+        val keyPass = prop("DCTBUBBLE_KEY_PASSWORD")
+        if (ksPath != null && storePass != null && alias != null && keyPass != null) {
+            create("release") {
+                storeFile = file(ksPath)
+                storePassword = storePass
+                keyAlias = alias
+                keyPassword = keyPass
+            }
+        }
+    }
+
     buildTypes {
         release {
+            // Keep Log calls: they are the only diagnostics on the device.
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
         }
     }
     compileOptions {
