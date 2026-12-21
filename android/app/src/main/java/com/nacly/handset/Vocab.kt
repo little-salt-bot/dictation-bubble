@@ -2,6 +2,7 @@ package com.nacly.handset
 
 import android.content.Context
 import java.io.ByteArrayOutputStream
+import java.io.File
 
 /**
  * Token ids to text.
@@ -24,6 +25,13 @@ class Vocab(private val table: Array<ByteArray>) {
     companion object {
         fun load(context: Context): Vocab {
             val lines = context.assets.open("vocab.txt").bufferedReader().use { it.readLines() }
+            return fromLines(lines)
+        }
+
+        /** A model that ships its own token table (vocab.txt beside the graphs). */
+        fun load(file: File): Vocab = fromLines(file.readLines())
+
+        private fun fromLines(lines: List<String>): Vocab {
             val table = Array(lines.size) { index ->
                 val hex = lines[index].trim()
                 if (hex.isEmpty()) ByteArray(0) else ByteArray(hex.length / 2) { i ->

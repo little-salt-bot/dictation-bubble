@@ -3,6 +3,7 @@ package com.nacly.handset
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import ai.onnxruntime.TensorInfo
 import android.content.Context
 import android.util.Log
 import java.io.File
@@ -28,6 +29,12 @@ class Transcriber private constructor(
     private val decSession: OrtSession,
     private val vocab: Vocab,
     private val prompt: JSONObject,
+    // Read from the decoder graph at load time, so any checkpoint of this family
+    // (nano: 4 layers, 2.0: 8 layers) runs without a code change.
+    private val layers: Int,
+    private val kvHeads: Int,
+    private val headDim: Long,
+    private val eos: Int,
 ) {
 
     data class Result(
@@ -181,25 +188,25 @@ class Transcriber private constructor(
         generated: MutableList<Int>,
     ): Int {
         var cache: OrtSession.Result? = null
-        val emptyKeys = ArrayList<OnnxTensor>(LAYERS)
-        val emptyValues = ArrayList<OnnxTensor>(LAYERS)
+        val emptyKeys = ArrayList<OnnxTensor>(layers)
+        val emptyValues = ArrayList<OnnxTensor>(layers)
         var steps = 0
         try {
-            for (layer in 0 until LAYERS) {
+            for (layer in 0 until layers) {
                 emptyKeys.add(
                     OnnxTensor.createTensor(
-                        env, FloatBuffer.allocate(0), longArrayOf(1, KV_HEADS.toLong(), 0, HEAD_DIM)
+                        env, FloatBuffer.allocate(0), longArrayOf(1, kvHeads.toLong(), 0, headDim)
                     )
                 )
                 emptyValues.add(
                     OnnxTensor.createTensor(
-                        env, FloatBuffer.allocate(0), longArrayOf(1, KV_HEADS.toLong(), 0, HEAD_DIM)
+                        env, FloatBuffer.allocate(0), longArrayOf(1, kvHeads.toLong(), 0, headDim)
                     )
                 )
             }
 
             var nextIndex = 0
-            while (steps < MAX_STEPS) {
+            while (steps < promptIds.size + MAX_NEW_TOKENS) {
                 val token = if (nextIndex < promptIds.size) {
                     promptIds[nextIndex]
                 } else {
@@ -213,7 +220,7 @@ class Transcriber private constructor(
                 feed["input_ids"] = ids
                 feed["encoder_hidden"] = hidden
                 feed["encoder_mask"] = encMask
-                for (layer in 0 until LAYERS) {
+                for (layer in 0 until layers) {
                     if (cache == null) {
                         feed["past_k$layer"] = emptyKeys[layer]
                         feed["past_v$layer"] = emptyValues[layer]
@@ -235,7 +242,7 @@ class Transcriber private constructor(
                 // With >, the loop asked for generated[0] before anything had been sampled.
                 if (nextIndex >= promptIds.size) {
                     val best = argmaxLastRow(out.get("logits").get() as OnnxTensor)
-                    if (best == EOS) break
+                    if (best == eos) break
                     generated.add(best)
                 }
                 if (generated.size >= MAX_NEW_TOKENS) break
@@ -307,28 +314,31 @@ class Transcriber private constructor(
     companion object {
         private const val TAG = "Transcriber"
         private const val SAMPLE_RATE = 16_000
-        private const val EOS = 3
-        private const val LAYERS = 4
-        private const val KV_HEADS = 4
-        private const val HEAD_DIM = 128L
+        private const val DEFAULT_EOS = 3
         private const val MAX_NEW_TOKENS = 200
-        private const val MAX_STEPS = 260
 
+        /**
+         * Loads a model folder and checks that its graphs match the contract this
+         * engine speaks. Every failure names the file and what it found.
+         */
         fun load(context: Context, modelDir: File, threads: Int = 4): Transcriber {
+            val files = findModel(modelDir)
+                ?: error("No model in ${modelDir.absolutePath}: need encoder*.onnx and decoder*.onnx")
             val env = OrtEnvironment.getEnvironment()
             val options = OrtSession.SessionOptions().apply {
                 setIntraOpNumThreads(threads.coerceIn(1, 8))
                 setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
             }
 
-            fun session(name: String): OrtSession {
+            fun session(file: File): OrtSession {
                 val started = System.nanoTime()
-                val session = env.createSession(File(modelDir, name).absolutePath, options)
-                Log.i(TAG, "loaded $name in ${(System.nanoTime() - started) / 1_000_000}ms")
+                val session = env.createSession(file.absolutePath, options)
+                Log.i(TAG, "loaded ${file.name} in ${(System.nanoTime() - started) / 1_000_000}ms")
                 return session
             }
 
-            // features.onnx is tiny (35 KB) and ships inside the APK, so it is never downloaded.
+            // features.onnx is tiny (35 KB) and ships inside the APK, so it is only
+            // loaded from the folder when the model brings its own front end.
             fun assetSession(name: String): OrtSession {
                 val started = System.nanoTime()
                 val bytes = context.assets.open(name).use { it.readBytes() }
@@ -337,17 +347,55 @@ class Transcriber private constructor(
                 return session
             }
 
-            val promptJson = context.assets.open("prompt_ids.json").bufferedReader().use {
-                JSONObject(it.readText())
+            val feSession = files.features?.let { session(it) } ?: assetSession("features.onnx")
+            val encSession = session(files.encoder)
+            val decSession = session(files.decoder)
+
+            // The graphs are the authority for layer and head counts: a folder with
+            // cohere-transcribe-2.0 (48 encoder layers, 8 decoder layers) works here
+            // with no manifest and no code change.
+            val encInputs = encSession.inputNames
+            require("input_features" in encInputs && "attention_mask" in encInputs) {
+                "${files.encoder.name} is not a Cohere Transcribe encoder. Inputs: $encInputs"
             }
+            val encShape = (encSession.inputInfo["input_features"]?.info as? TensorInfo)?.shape
+            require(encShape == null || encShape[2] == 128L) {
+                "${files.encoder.name} takes ${encShape?.get(2)} mel bins, this front end makes 128"
+            }
+            val decInputs = decSession.inputNames
+            val layers = decInputs.count { it.startsWith("past_k") }
+            require(layers > 0 && "input_ids" in decInputs && "encoder_hidden" in decInputs) {
+                "${files.decoder.name} is not a cached Cohere Transcribe decoder. Inputs: $decInputs"
+            }
+            val pastShape = (decSession.inputInfo["past_k0"]?.info as? TensorInfo)?.shape
+            val kvHeads = pastShape?.getOrNull(1)?.takeIf { it > 0 }?.toInt() ?: 4
+            val headDim = pastShape?.getOrNull(3)?.takeIf { it > 0 } ?: 128L
+            val logitsShape = (decSession.outputInfo["logits"]?.info as? TensorInfo)?.shape
+            val vocabSize = logitsShape?.lastOrNull()?.takeIf { it > 0 }?.toInt()
+
+            val vocab = files.vocab?.let { Vocab.load(it) } ?: Vocab.load(context)
+            val promptJson = files.prompt?.readText()?.let { JSONObject(it) }
+                ?: context.assets.open("prompt_ids.json").bufferedReader().use { JSONObject(it.readText()) }
+            val eos = promptJson.optInt("eos", DEFAULT_EOS)
+
+            Log.i(
+                TAG,
+                "model=${files.dir.absolutePath} enc=${files.encoder.name} dec=${files.decoder.name} " +
+                    "layers=$layers kv=$kvHeads headDim=$headDim vocab=${vocabSize ?: "?"} eos=$eos " +
+                    "ownVocab=${files.vocab != null} ownPrompt=${files.prompt != null} ownFeatures=${files.features != null}"
+            )
 
             return Transcriber(
                 env = env,
-                feSession = assetSession("features.onnx"),
-                encSession = session("encoder_int8.onnx"),
-                decSession = session("decoder_cached_int8.onnx"),
-                vocab = Vocab.load(context),
+                feSession = feSession,
+                encSession = encSession,
+                decSession = decSession,
+                vocab = vocab,
                 prompt = promptJson,
+                layers = layers,
+                kvHeads = kvHeads,
+                headDim = headDim,
+                eos = eos,
             )
         }
     }

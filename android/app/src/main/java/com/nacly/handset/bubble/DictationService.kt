@@ -115,7 +115,7 @@ class DictationService : Service() {
             return
         }
         val settings = Settings.load(this)
-        val dir = modelDir(this)
+        val dir = modelDir(this, settings)
         if (!modelFilesPresent(dir)) {
             Log.e(TAG, "model missing at $dir")
             Toast.makeText(this, "Open Confide once to download the model", Toast.LENGTH_LONG).show()
@@ -212,6 +212,7 @@ class DictationService : Service() {
 
         @Volatile private var appContext: Context? = null
         @Volatile private var transcriber: Transcriber? = null
+        @Volatile private var transcriberDir: String = ""
         private val warming = AtomicBoolean(false)
 
         /**
@@ -223,7 +224,8 @@ class DictationService : Service() {
             val app = context.applicationContext
             appContext = app
             if (transcriber != null || !warming.compareAndSet(false, true)) return
-            val dir = modelDir(app)
+            val settings = Settings.load(app)
+            val dir = modelDir(app, settings)
             if (!modelFilesPresent(dir)) {
                 warming.set(false)
                 return
@@ -231,7 +233,7 @@ class DictationService : Service() {
             Thread({
                 try {
                     val started = System.nanoTime()
-                    val engine = ensureTranscriber(dir, Settings.load(app).threads)
+                    val engine = ensureTranscriber(dir, settings.threads)
                     Log.i(TAG, "model warm in ${(System.nanoTime() - started) / 1_000_000}ms")
                     engine.warm()
                 } catch (t: Throwable) {
@@ -242,14 +244,22 @@ class DictationService : Service() {
             }, "confide-warm").start()
         }
 
-        /** One loaded engine for every take. Loading costs seconds and GB of RAM. */
+        /**
+         * One loaded engine for every take. Loading costs seconds and GB of RAM.
+         *
+         * The folder is part of the identity: a different model in settings replaces
+         * the loaded engine instead of keeping the old one alive.
+         */
         private fun ensureTranscriber(dir: File, threads: Int): Transcriber {
-            transcriber?.let { return it }
+            val path = dir.absolutePath
+            transcriber?.let { if (transcriberDir == path) return it }
             synchronized(this) {
-                transcriber?.let { return it }
+                transcriber?.let { if (transcriberDir == path) return it }
                 val context = appContext ?: error("service not created")
                 val loaded = Transcriber.load(context, dir, threads)
+                transcriber?.close()
                 transcriber = loaded
+                transcriberDir = path
                 return loaded
             }
         }

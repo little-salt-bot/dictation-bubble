@@ -19,8 +19,53 @@ const val MODEL_BASE =
 fun modelDir(context: Context): File =
     File(context.filesDir, "models").apply { mkdirs() }
 
-fun modelFilesPresent(dir: File): Boolean =
-    listOf("encoder_int8.onnx", "decoder_cached_int8.onnx").all { File(dir, it).length() > 1_000_000 }
+/** Where the engine loads from: the folder in settings when set, else the built-in one. */
+fun modelDir(context: Context, settings: Settings): File {
+    val custom = settings.modelPath.trim()
+    return if (custom.isEmpty()) modelDir(context) else File(custom)
+}
+
+/**
+ * One model folder: an encoder graph, a cached decoder graph, and optionally its
+ * own token table, prompt ids and mel front end. Absent files fall back to the
+ * copies inside the APK, so a folder with only the two graphs also works.
+ */
+data class ModelFiles(
+    val dir: File,
+    val encoder: File,
+    val decoder: File,
+    val vocab: File?,
+    val prompt: File?,
+    val features: File?,
+) {
+    val bytes: Long get() = encoder.length() + decoder.length()
+}
+
+/**
+ * Finds the graphs by name inside a folder.
+ *
+ * Names are matched loosely on the stem (encoder / decoder) and the .onnx suffix,
+ * so encoder.onnx, encoder_int8.onnx and encoder_fp16.onnx all work. The layer and
+ * head counts come from the graph itself at load time.
+ */
+fun findModel(dir: File): ModelFiles? {
+    val files = dir.listFiles()?.filter { it.isFile } ?: return null
+    fun pick(stem: String, suffix: String): File? =
+        files.filter { it.name.startsWith(stem, ignoreCase = true) && it.name.endsWith(suffix, ignoreCase = true) }
+            .minByOrNull { it.name }
+    val encoder = pick("encoder", ".onnx") ?: return null
+    val decoder = pick("decoder", ".onnx") ?: return null
+    return ModelFiles(
+        dir = dir,
+        encoder = encoder,
+        decoder = decoder,
+        vocab = pick("vocab", ".txt"),
+        prompt = pick("prompt", ".json"),
+        features = pick("features", ".onnx"),
+    )
+}
+
+fun modelFilesPresent(dir: File): Boolean = findModel(dir) != null
 
 suspend fun downloadModel(
     context: Context,

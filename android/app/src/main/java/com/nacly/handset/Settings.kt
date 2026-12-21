@@ -66,6 +66,8 @@ fun defaultReplacementRules(): List<ReplacementRule> = listOf(
 
 data class Settings(
     // Model and inference
+    // Folder holding encoder*.onnx and decoder*.onnx. Empty means the built-in folder.
+    val modelPath: String = "",
     val language: String = "en",
     val transcriptMode: String = TRANSCRIPT_CLEAN,
     val threads: Int = 4,
@@ -102,6 +104,7 @@ data class Settings(
      * as well, because an empty alternative in the literal pattern would match everywhere.
      */
     fun validated(allowBlankRules: Boolean = false): Settings = copy(
+        modelPath = modelPath.trim(),
         language = if (LANGUAGES.containsKey(language)) language else "en",
         transcriptMode = if (transcriptMode == TRANSCRIPT_VERBATIM) TRANSCRIPT_VERBATIM else TRANSCRIPT_CLEAN,
         threads = threads.coerceIn(1, 8),
@@ -114,6 +117,7 @@ data class Settings(
     )
 
     fun toJson(): JSONObject = JSONObject().apply {
+        put("model_path", modelPath)
         put("language", language)
         put("transcript_mode", transcriptMode)
         put("threads", threads)
@@ -162,6 +166,7 @@ data class Settings(
                 }
             }
             return Settings(
+                modelPath = raw.optString("model_path", ""),
                 language = raw.optString("language", "en"),
                 transcriptMode = raw.optString("transcript_mode", TRANSCRIPT_CLEAN),
                 threads = raw.optInt("threads", 4),

@@ -95,6 +95,19 @@ fun SettingsScreen(
         return
     }
 
+    var showModelFolder by remember { mutableStateOf(false) }
+    if (showModelFolder) {
+        ModelFolderScreen(
+            current = settings.modelPath,
+            onApply = {
+                onChange(settings.copy(modelPath = it))
+                showModelFolder = false
+            },
+            onClose = { showModelFolder = false },
+        )
+        return
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -128,6 +141,12 @@ fun SettingsScreen(
 
             // ---- Model ----
             SettingsGroup("Model") {
+                NavigationRow(
+                    label = "Model folder",
+                    value = settings.modelPath.ifBlank { "Built-in (downloaded)" },
+                    onClick = { showModelFolder = true },
+                )
+                RowDivider()
                 PickerRow(
                     label = "Language",
                     value = LANGUAGES[settings.language] ?: settings.language,
@@ -441,6 +460,92 @@ private fun NavigationRow(label: String, value: String, onClick: () -> Unit) {
  * card per rule, stacked fields, and every control at 48 dp reads the same data
  * without squinting.
  */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ModelFolderScreen(
+    current: String,
+    onApply: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    BackHandler { onClose() }
+    var text by remember { mutableStateOf(current) }
+    val context = LocalContext.current
+    val trimmed = text.trim()
+    val dir = if (trimmed.isEmpty()) modelDir(context) else java.io.File(trimmed)
+    val found = remember(trimmed) { findModel(dir) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .navigationBarsPadding(),
+    ) {
+        TopAppBar(
+            title = { Text("Model folder", style = MaterialTheme.typography.titleLarge) },
+            navigationIcon = {
+                IconButton(onClick = onClose) {
+                    Icon(
+                        Icons.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.background,
+                titleContentColor = MaterialTheme.colorScheme.onSurface,
+            ),
+        )
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                "A folder with encoder*.onnx and decoder*.onnx. Leave it empty to use the " +
+                    "built-in folder that holds the downloaded model.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Field(
+                label = "Folder",
+                value = text,
+                placeholder = "/sdcard/Android/data/${context.packageName}/files/models/2.0",
+                onChange = { text = it },
+            )
+            val summary = if (found == null) {
+                "No model in ${dir.absolutePath}: need encoder*.onnx and decoder*.onnx."
+            } else {
+                val extra = listOfNotNull(found.vocab?.name, found.prompt?.name, found.features?.name)
+                "Found ${found.encoder.name} + ${found.decoder.name}, ${found.bytes / 1_000_000} MB" +
+                    if (extra.isEmpty()) "." else ", plus ${extra.joinToString(", ")}."
+            }
+            Text(
+                summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                "Layer and head counts come from the graphs, so any Cohere Transcribe export " +
+                    "of this shape runs: 2.0-nano, 2.0, int8 or fp16.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedButton(onClick = { onApply("") }) { Text("Use built-in") }
+                OutlinedButton(onClick = { onApply(trimmed) }) { Text("Save") }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ReplacementsScreen(

@@ -80,8 +80,11 @@ private enum class ModelStage { Missing, Downloading, Ready, Error }
 private fun ConfideApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val dir = remember { modelDir(context) }
-    var stage by remember {
+    var settings by remember { mutableStateOf(Settings.load(context)) }
+    val dir = modelDir(context, settings)
+    // A different model folder can be selected at any time, so the card follows the
+    // settings instead of only the first folder looked at.
+    var stage by remember(dir) {
         mutableStateOf(if (modelFilesPresent(dir)) ModelStage.Ready else ModelStage.Missing)
     }
     var progress by remember { mutableStateOf(0f) }
@@ -89,7 +92,6 @@ private fun ConfideApp() {
     var showSettings by remember { mutableStateOf(false) }
 
     if (showSettings) {
-        var settings by remember { mutableStateOf(Settings.load(context)) }
         SettingsScreen(
             settings = settings,
             onChange = {
@@ -134,10 +136,11 @@ private fun ConfideApp() {
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val custom = settings.modelPath.isNotBlank()
                     Text(
                         when (stage) {
                             ModelStage.Ready -> "Model ready"
-                            ModelStage.Missing -> "Model not downloaded"
+                            ModelStage.Missing -> if (custom) "No model in that folder" else "Model not downloaded"
                             ModelStage.Downloading -> "Downloading model"
                             ModelStage.Error -> "Download failed"
                         },
@@ -146,7 +149,11 @@ private fun ConfideApp() {
                     Text(
                         when (stage) {
                             ModelStage.Ready -> "Dictation runs on this phone. The bubble and the Quick Settings tile are the input."
-                            ModelStage.Missing -> "The model downloads once (about 456 MB) and stays on the phone."
+                            ModelStage.Missing -> if (custom) {
+                                "Model folder: ${settings.modelPath}. It needs encoder*.onnx and decoder*.onnx."
+                            } else {
+                                "The model downloads once (about 456 MB) and stays on the phone."
+                            }
                             ModelStage.Downloading -> "${(progress * 100).toInt()}%"
                             ModelStage.Error -> status
                         },
@@ -159,7 +166,7 @@ private fun ConfideApp() {
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    if (stage == ModelStage.Missing || stage == ModelStage.Error) {
+                    if (!custom && (stage == ModelStage.Missing || stage == ModelStage.Error)) {
                         Spacer(Modifier.height(4.dp))
                         Button(onClick = {
                             stage = ModelStage.Downloading
