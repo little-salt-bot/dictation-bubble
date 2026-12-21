@@ -58,6 +58,19 @@
         </service>
 
         <service
+            android:name=".bubble.ConfideImeService"
+            android:label="@string/ime_label"
+            android:permission="android.permission.BIND_INPUT_METHOD"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.view.InputMethod"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.view.imethod"
+                android:resource="@xml/method"/>
+        </service>
+
+        <service
             android:name=".bubble.DictationTileService"
             android:label="@string/tile_label"
             android:icon="@drawable/ic_tile_dictation"

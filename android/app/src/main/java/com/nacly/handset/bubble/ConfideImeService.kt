@@ -1,0 +1,155 @@
+package com.nacly.handset.bubble
+
+import android.content.Intent
+import android.graphics.Color
+import android.inputmethodservice.InputMethodService
+import android.view.Gravity
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+
+/**
+ * Dictation-only keyboard.
+ *
+ * It exists for one reason: an IME gets an InputConnection, and
+ * InputConnection.commitText() puts text at the cursor of any field. That needs no
+ * clipboard and no read of the field, so it sidesteps both limits of the
+ * accessibility path (ACTION_SET_TEXT replaces the whole field, ACTION_PASTE needs
+ * the clipboard).
+ *
+ * The panel is one bar: the mic toggle, a status line, and buttons for space,
+ * backspace, enter and hide. The bubble and the Quick Settings tile still work while
+ * this keyboard is on screen; their text comes through this service too.
+ */
+class ConfideImeService : InputMethodService() {
+
+    private var micButton: Button? = null
+    private var status: TextView? = null
+    @Volatile private var showing = false
+
+    private val busListener: (BubbleState) -> Unit = { state -> render(state) }
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        DictationBus.observe(busListener)
+    }
+
+    override fun onDestroy() {
+        DictationBus.forget(busListener)
+        showing = false
+        if (instance === this) instance = null
+        super.onDestroy()
+    }
+
+    override fun onCreateInputView(): View {
+        val density = resources.displayMetrics.density
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(Color.parseColor("#111111"))
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+        }
+        micButton = Button(this).apply {
+            text = "Dictate"
+            isAllCaps = false
+            setOnClickListener { toggle() }
+        }
+        status = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            setPadding((12 * density).toInt(), 0, (12 * density).toInt(), 0)
+        }
+        bar.addView(micButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(status, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(key("Space") { commitRaw(" ") })
+        bar.addView(key("Del") { deleteBack() })
+        bar.addView(key("Enter") { enter() })
+        bar.addView(key("Hide") { requestHideSelf(0) })
+        render(DictationBus.state)
+        return bar
+    }
+
+    private fun key(label: String, onClick: () -> Unit): Button =
+        Button(this).apply {
+            text = label
+            isAllCaps = false
+            setOnClickListener { onClick() }
+        }
+
+    override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        instance = this
+        showing = true
+        render(DictationBus.state)
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        showing = false
+        super.onFinishInputView(finishingInput)
+    }
+
+    private fun render(state: BubbleState) {
+        micButton?.text = when (state) {
+            BubbleState.Idle -> "Dictate"
+            BubbleState.Recording -> "Stop"
+            BubbleState.Busy -> "Working..."
+        }
+        status?.text = when (state) {
+            BubbleState.Idle -> "Tap to dictate"
+            BubbleState.Recording -> "Listening"
+            BubbleState.Busy -> "Transcribing"
+        }
+    }
+
+    private fun toggle() {
+        val intent = Intent(this, DictationService::class.java).setAction(DictationService.ACTION_TOGGLE)
+        runCatching { startForegroundService(intent) }.onFailure {
+            // Same fallback the bubble uses: Android 15 may refuse a microphone
+            // foreground start from a background window.
+            startActivity(
+                Intent(this, GateActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
+
+    /** Puts the transcript in the field at the cursor. @return false when there is no field. */
+    fun commit(text: String): Boolean {
+        val connection = currentInputConnection ?: return false
+        connection.commitText(text, 1)
+        return true
+    }
+
+    private fun commitRaw(text: String) {
+        currentInputConnection?.commitText(text, 1)
+    }
+
+    private fun deleteBack() {
+        currentInputConnection?.deleteSurroundingText(1, 0)
+    }
+
+    private fun enter() {
+        val connection = currentInputConnection ?: return
+        val options = currentInputEditorInfo?.imeOptions ?: 0
+        val action = options and EditorInfo.IME_MASK_ACTION
+        val noAction = (options or EditorInfo.IME_FLAG_NO_ENTER_ACTION) == options
+        if (action != EditorInfo.IME_ACTION_NONE &&
+            action != EditorInfo.IME_ACTION_UNSPECIFIED &&
+            !noAction
+        ) {
+            connection.performEditorAction(action)
+        } else {
+            connection.commitText("\n", 1)
+        }
+    }
+
+    companion object {
+        @Volatile var instance: ConfideImeService? = null
+            private set
+
+        /** The keyboard that is on screen right now, or null. */
+        val active: ConfideImeService? get() = instance?.takeIf { it.showing }
+    }
+}

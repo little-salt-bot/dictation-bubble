@@ -4,4 +4,5 @@
     <string name="accessibility_label">Confide</string>
     <string name="accessibility_description">Shows the Confide bubble while the keyboard is open and types the transcript into the focused field.</string>
     <string name="tile_label">Confide</string>
+    <string name="ime_label">Confide dictation keyboard</string>
 </resources>

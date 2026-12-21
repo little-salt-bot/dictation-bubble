@@ -10,11 +10,19 @@ object DictationBus {
 
     val state: BubbleState get() = current
 
-    /** Set by the accessibility service while the bubble window exists. */
-    @Volatile var listener: ((BubbleState) -> Unit)? = null
+    /** The bubble, the keyboard panel and the tile each watch this. */
+    private val listeners = java.util.concurrent.CopyOnWriteArraySet<(BubbleState) -> Unit>()
+
+    fun observe(listener: (BubbleState) -> Unit) {
+        listeners.add(listener)
+    }
+
+    fun forget(listener: (BubbleState) -> Unit) {
+        listeners.remove(listener)
+    }
 
     fun set(next: BubbleState) {
         current = next
-        listener?.invoke(next)
+        listeners.forEach { it(next) }
     }
 }

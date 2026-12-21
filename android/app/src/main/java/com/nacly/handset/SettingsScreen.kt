@@ -230,6 +230,14 @@ fun SettingsScreen(
                 )
                 RowDivider()
                 NavigationRow(
+                    label = "Confide keyboard (IME)",
+                    value = "Enable in system settings",
+                    onClick = {
+                        bubbleContext.startActivity(Intent(AndroidSettings.ACTION_INPUT_METHOD_SETTINGS))
+                    },
+                )
+                RowDivider()
+                NavigationRow(
                     label = "Test bubble",
                     value = if (accessibilityOn) "Show the bubble now" else "Turn the accessibility service on first",
                     onClick = {

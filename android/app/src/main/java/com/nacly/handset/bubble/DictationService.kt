@@ -158,11 +158,21 @@ class DictationService : Service() {
 
     private fun deliver(text: String, settings: Settings) {
         val accessibility = KeyWatcherService.instance
-        val how = if (accessibility != null) {
-            accessibility.insert(text, settings.bubbleInsertMode)
-        } else {
-            Inserter.copyToClipboard(this, text)
-            "clipboard"
+        val keyboard = ConfideImeService.active
+        val how = when {
+            // Clipboard only: the picker says so, so do exactly that.
+            settings.bubbleInsertMode == com.nacly.handset.INSERT_CLIPBOARD -> {
+                Inserter.copyToClipboard(this, text)
+                "clipboard"
+            }
+            // The Confide keyboard is on screen: commitText lands at the cursor with
+            // no clipboard and no read of the field.
+            keyboard != null && keyboard.commit(text) -> "ime"
+            accessibility != null -> accessibility.insert(text, settings.bubbleInsertMode)
+            else -> {
+                Inserter.copyToClipboard(this, text)
+                "clipboard"
+            }
         }
         Log.i(TAG, "delivered=$how chars=${text.length}")
         when (how) {

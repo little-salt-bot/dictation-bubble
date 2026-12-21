@@ -23,6 +23,7 @@ import com.nacly.handset.Settings
 class KeyWatcherService : AccessibilityService() {
 
     private val handler = Handler(Looper.getMainLooper())
+    private val busListener: (BubbleState) -> Unit = { state -> bubble?.state = state }
     private var bubble: BubbleView? = null
     private var keyboardVisible = false
     private var pending: Runnable? = null
@@ -46,7 +47,7 @@ class KeyWatcherService : AccessibilityService() {
                 info.notificationTimeout = 100
             }
         }.onFailure { Log.e(TAG, "serviceInfo update failed: ${it.message}") }
-        DictationBus.listener = { state -> bubble?.state = state }
+        DictationBus.observe(busListener)
         if (!Settings.load(this).bubbleKeyboardOnly) showBubble()
         // Belt and braces: the fallback poll below is cheap (one binder call per
         // half second) and guarantees the bubble appears even when a build stops
@@ -108,7 +109,7 @@ class KeyWatcherService : AccessibilityService() {
         handler.removeCallbacksAndMessages(null)
         manual = false
         hideBubble()
-        DictationBus.listener = null
+        DictationBus.forget(busListener)
         if (instance === this) instance = null
         super.onDestroy()
     }
