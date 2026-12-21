@@ -49,10 +49,13 @@ class ConfideImeService : InputMethodService() {
     }
 
     override fun onCreateInputView(): View {
-        val show = Settings.load(this).imeBar
+        val show = wantsBar()
         barShown = show
         return buildView(show)
     }
+
+    /** The bar is on and this is not a keyboard switched in for one take. */
+    private fun wantsBar(): Boolean = Settings.load(this).imeBar && !transient
 
     /** The bar, or a zero-height view when the bar is off. */
     private fun buildView(show: Boolean): View {
@@ -120,7 +123,7 @@ class ConfideImeService : InputMethodService() {
         showing = true
         // The bar switch can flip while this keyboard is cached: the view is built
         // once, so rebuild it when it no longer matches the setting.
-        val show = Settings.load(this).imeBar
+        val show = wantsBar()
         if (barShown != show) {
             barShown = show
             setInputView(buildView(show))
@@ -195,6 +198,9 @@ class ConfideImeService : InputMethodService() {
 
     companion object {
         private const val TAG = "ConfideIme"
+
+        /** Switched in for one take: draw nothing whatever the bar setting says. */
+        @Volatile var transient = false
 
         @Volatile var instance: ConfideImeService? = null
             private set

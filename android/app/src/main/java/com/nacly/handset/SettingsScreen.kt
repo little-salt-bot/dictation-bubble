@@ -213,6 +213,26 @@ fun SettingsScreen(
                     onChange = { onChange(settings.copy(pasteFallback = it)) },
                 )
                 RowDivider()
+                val canSwitchKeyboard = remember(bubbleContext) {
+                    bubbleContext.checkSelfPermission(
+                        android.Manifest.permission.WRITE_SECURE_SETTINGS,
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                }
+                SwitchRow(
+                    label = "Switch keyboard for a take",
+                    hint = when {
+                        !canSwitchKeyboard ->
+                            "Needs one adb command: adb shell pm grant " +
+                                "com.nacly.dctbubble android.permission.WRITE_SECURE_SETTINGS"
+                        else ->
+                            "On: the keyboard flips to the invisible Confide keyboard for " +
+                                "the take and back, so the text commits at the cursor with " +
+                                "no clipboard, whatever keyboard you type with."
+                    },
+                    checked = settings.autoSwitchIme && canSwitchKeyboard,
+                    onChange = { onChange(settings.copy(autoSwitchIme = it)) },
+                )
+                RowDivider()
                 PickerRow(
                     label = "Bubble text goes to",
                     value = if (settings.bubbleInsertMode == INSERT_CLIPBOARD) {

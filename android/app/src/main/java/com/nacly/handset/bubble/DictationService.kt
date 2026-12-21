@@ -40,6 +40,8 @@ import kotlinx.coroutines.withContext
 class DictationService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    /** The keyboard that was active before this take switched it, or null. */
+    private var switchedFrom: String? = null
     private val capture = AudioCapture()
     private var foreground = false
 
@@ -91,6 +93,7 @@ class DictationService : Service() {
     private fun startRecording() {
         // The field is focused now: keep its connection for the end of the take.
         ConfideImeService.captureConnection()
+        switchKeyboardForTake()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED
         ) {
@@ -144,6 +147,7 @@ class DictationService : Service() {
                         .transcribe(samples, settings.language, settings.transcriptMode)
                 }
             }
+            waitForIme()
             outcome.onSuccess { result ->
                 val text = outgoingText(result.text, settings)
                 Log.i(
@@ -155,6 +159,65 @@ class DictationService : Service() {
                 if (text.isNotBlank()) deliver(text, settings)
             }.onFailure { Log.e(TAG, "transcribe failed: ${it.message}", it) }
             finish()
+        }
+    }
+
+    /**
+     * Points the system keyboard at the invisible Confide keyboard for this take, so
+     * commitText has a connection whatever keyboard the user types with. Put back in
+     * [finish] after the text is delivered.
+     */
+    private fun switchKeyboardForTake() {
+        if (!Settings.load(this).autoSwitchIme) return
+        if (checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            Log.i(TAG, "auto switch skipped: no WRITE_SECURE_SETTINGS grant")
+            return
+        }
+        val current = android.provider.Settings.Secure.getString(
+            contentResolver,
+            android.provider.Settings.Secure.DEFAULT_INPUT_METHOD,
+        )
+        if (current == null || current.startsWith(packageName)) return
+        runCatching {
+            ConfideImeService.transient = true
+            android.provider.Settings.Secure.putString(
+                contentResolver,
+                android.provider.Settings.Secure.DEFAULT_INPUT_METHOD,
+                CONFIDE_IME,
+            )
+            switchedFrom = current
+            Log.i(TAG, "keyboard switched to Confide from $current")
+        }.onFailure {
+            ConfideImeService.transient = false
+            Log.e(TAG, "keyboard switch failed: ${it.message}")
+        }
+    }
+
+    /** Puts the old keyboard back. Safe to call when no switch happened. */
+    private fun restoreKeyboard() {
+        val back = switchedFrom ?: return
+        switchedFrom = null
+        runCatching {
+            android.provider.Settings.Secure.putString(
+                contentResolver,
+                android.provider.Settings.Secure.DEFAULT_INPUT_METHOD,
+                back,
+            )
+            Log.i(TAG, "keyboard back to $back")
+        }.onFailure { Log.e(TAG, "keyboard restore failed: ${it.message}") }
+        ConfideImeService.transient = false
+    }
+
+    /** The switched keyboard needs a moment to bind before it has a connection. */
+    private suspend fun waitForIme() {
+        if (switchedFrom == null) return
+        withContext(Dispatchers.IO) {
+            val deadline = System.currentTimeMillis() + 2_000
+            while (ConfideImeService.active == null && System.currentTimeMillis() < deadline) {
+                Thread.sleep(50)
+            }
         }
     }
 
@@ -243,6 +306,7 @@ class DictationService : Service() {
     }
 
     private fun finish() {
+        restoreKeyboard()
         DictationBus.set(BubbleState.Idle)
         DictationTileService.refresh(this)
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
@@ -254,6 +318,9 @@ class DictationService : Service() {
         private const val TAG = "DictationService"
         private const val CHANNEL = "dictation"
         private const val NOTIF_ID = 41
+
+        private const val CONFIDE_IME =
+            "com.nacly.dctbubble/com.nacly.handset.bubble.ConfideImeService"
 
         /** 0.5 s at 16 kHz: below this there is nothing to transcribe. */
         private const val MIN_SAMPLES = 8_000

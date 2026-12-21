@@ -16,6 +16,10 @@ call is the one-time model download.
   - `bubble/ConfideImeService.kt` — dictation-only keyboard. While it is the
     current keyboard, `commitText` puts text at the cursor with no clipboard.
     Settings > Keyboard bar off: it draws nothing, so the screen keeps its height.
+    Settings > Switch keyboard for a take: the bubble flips the default IME to this
+    keyboard for the take and back, so commitText works with Gboard too. Needs
+    WRITE_SECURE_SETTINGS: adb shell pm grant com.nacly.dctbubble \
+    android.permission.WRITE_SECURE_SETTINGS
   - `bubble/DictationService.kt` — microphone foreground service. Owns one
     `AudioCapture` and one `Transcriber` for every take.
   - `bubble/DictationTileService.kt` — Quick Settings tile "Confide".
