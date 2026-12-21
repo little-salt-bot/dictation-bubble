@@ -1,2 +1,0 @@
-config SHIELD_BLE_BRIDGE
-    def_bool $(shields_list_contains,ble_bridge)

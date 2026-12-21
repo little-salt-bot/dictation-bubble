@@ -6,14 +6,6 @@ on:
   pull_request:
 
 jobs:
-  protocol:
-    name: protocol codecs
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: C codec and Python reference over the shared corpus
-        run: ./tests/run.sh
-
   android:
     name: android unit tests
     runs-on: ubuntu-latest
@@ -22,8 +14,8 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
       - uses: gradle/actions/setup-gradle@v4
-      - name: JVM test of the same corpus
+      - name: JVM unit tests
         working-directory: android
         run: ./gradlew :app:testDebugUnitTest --console=plain

@@ -167,13 +167,8 @@ fun SettingsScreen(
                 RowDivider()
                 PickerRow(
                     label = "Send transcript to",
-                    value = when (settings.sendTarget) {
-                        SEND_CLIPBOARD -> "Clipboard"
-                        SEND_SHARE -> "Share sheet"
-                        else -> "Bluetooth pad"
-                    },
+                    value = if (settings.sendTarget == SEND_SHARE) "Share sheet" else "Clipboard",
                     options = listOf(
-                        SEND_PAD to "Bluetooth pad",
                         SEND_CLIPBOARD to "Clipboard",
                         SEND_SHARE to "Share sheet",
                     ),

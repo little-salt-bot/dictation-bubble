@@ -6,25 +6,19 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 
-    <!-- SecretPad bridge: same permissions the pad app uses. -->
-    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
-                     android:usesPermissionFlags="neverForLocation"/>
-    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
-
     <!-- First-run model download. -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
 
     <!-- No SYSTEM_ALERT_WINDOW: the bubble is a TYPE_ACCESSIBILITY_OVERLAY window
          drawn by the accessibility service, which needs no overlay grant. -->
+    <!-- No Bluetooth: Confide is local only and never talks to a pad. -->
 
-    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false"/>
     <uses-feature android:name="android.hardware.microphone" android:required="true"/>
 
     <application
         android:label="@string/app_name"
-        android:icon="@drawable/ic_handset"
+        android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:theme="@style/Theme.Handset">
 

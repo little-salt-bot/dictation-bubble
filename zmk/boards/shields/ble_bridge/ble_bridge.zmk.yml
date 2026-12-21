@@ -1,8 +1,0 @@
-file_format: "1"
-id: ble_bridge
-name: BLE Bridge
-type: shield
-url: https://github.com/little-salt-bot/dictation-bridge
-requires: [pro_micro]
-features:
-  - keys

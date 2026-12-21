@@ -2,13 +2,16 @@ package com.nacly.handset.bubble
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
+import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import com.nacly.handset.R
 import kotlin.math.abs
 
 /**
@@ -47,7 +50,9 @@ class BubbleView(
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val iconPaint = Paint().apply { isFilterBitmap = false }
+    private val icon: Bitmap? =
+        BitmapFactory.decodeResource(context.resources, R.drawable.bubble_icon)
 
     private var downX = 0f
     private var downY = 0f
@@ -64,34 +69,22 @@ class BubbleView(
         val cx = width / 2f
         val cy = height / 2f
         body.color = when (state) {
-            BubbleState.Idle -> Color.parseColor("#70A0AF")
+            BubbleState.Idle -> Color.parseColor("#111111")
             BubbleState.Recording -> Color.parseColor("#D9534F")
             BubbleState.Busy -> Color.parseColor("#3F4A4E")
         }
         canvas.drawCircle(cx, cy, radius - 2f * density, body)
 
-        val white = Color.WHITE
-        fill.color = white
-        stroke.color = white
-        val d = density
-        // Capsule.
-        canvas.drawRoundRect(
-            cx - 5f * d, cy - 12f * d, cx + 5f * d, cy + 1f * d,
-            5f * d, 5f * d, fill,
-        )
-        // Cradle under the capsule.
-        val cradle = Path().apply {
-            moveTo(cx - 8f * d, cy - 2f * d)
-            lineTo(cx - 8f * d, cy + 2f * d)
-            quadTo(cx - 8f * d, cy + 9f * d, cx, cy + 9f * d)
-            quadTo(cx + 8f * d, cy + 9f * d, cx + 8f * d, cy + 2f * d)
-            lineTo(cx + 8f * d, cy - 2f * d)
+        val bitmap = icon
+        if (bitmap != null) {
+            val side = radius * 1.55f
+            val dst = RectF(cx - side / 2f, cy - side / 2f, cx + side / 2f, cy + side / 2f)
+            canvas.drawBitmap(bitmap, null, dst, iconPaint)
         }
-        canvas.drawPath(cradle, stroke)
-        canvas.drawLine(cx, cy + 9f * d, cx, cy + 13f * d, stroke)
 
         if (state == BubbleState.Recording) {
-            canvas.drawCircle(cx, cy, radius - 4f * d, stroke)
+            stroke.color = Color.WHITE
+            canvas.drawCircle(cx, cy, radius - 4f * density, stroke)
         }
     }
 

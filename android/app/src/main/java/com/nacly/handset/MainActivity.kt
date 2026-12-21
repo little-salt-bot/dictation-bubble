@@ -1,7 +1,6 @@
 package com.nacly.handset
 
 import android.Manifest
-import android.bluetooth.BluetoothDevice
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -83,7 +82,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import com.nacly.handset.bridge.PadClient
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -93,9 +91,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val SAMPLE_RATE = 16_000
-
-/** Remembered pad address, so a restart does not need a name lookup or a scan. */
-private const val PAD_ADDRESS = "pad_address"
 
 /*
  * Colours live in Theme.kt as Material roles. The screen only names intent now:
@@ -124,8 +119,6 @@ class MainActivity : ComponentActivity() {
     private fun requestPermissions() {
         val wanted = listOf(
             Manifest.permission.RECORD_AUDIO,
-            Manifest.permission.BLUETOOTH_SCAN,
-            Manifest.permission.BLUETOOTH_CONNECT,
             Manifest.permission.POST_NOTIFICATIONS,
         ).filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
@@ -153,14 +146,9 @@ private fun HandsetScreen(wavPath: String? = null) {
     // Has the current transcript left the phone yet? Drives the Send button in
     // approval mode, and resets on every new transcription.
     var sent by remember { mutableStateOf(false) }
-    // Delivery result is its own state: one field used to carry link errors, send
-    // results and pad telemetry at once, so a send could overwrite a link failure.
+    // Delivery result is its own state: a send result must not overwrite an engine error.
     var delivery by remember { mutableStateOf("") }
     var deliveryOk by remember { mutableStateOf(true) }
-    var padNotice by remember { mutableStateOf("") }
-    var padReady by remember { mutableStateOf(false) }
-    var padBusy by remember { mutableStateOf(false) }
-    var padInfo by remember { mutableStateOf<PadClient.PadInfo?>(null) }
     var settings by remember { mutableStateOf(Settings.load(context)) }
     var showSettings by remember { mutableStateOf(false) }
 
@@ -173,73 +161,26 @@ private fun HandsetScreen(wavPath: String? = null) {
 
     val engine = remember { EngineHolder() }
     val capture = remember { AudioCapture() }
-    val pad = remember { PadClient(context) }
-    val padPrefs = remember { context.getSharedPreferences("pad", Context.MODE_PRIVATE) }
 
-    fun sendToPad(text: String) {
-        if (text.isBlank()) return
-        scope.launch {
-            // Stopping the recording does not wait for the link. The pad may be
-            // disconnected, still connecting, or dropped since the last send -
-            // so a failed write is a reason to bring the link up and try once
-            // more, not a reason to throw the transcript away. Without this the
-            // text was lost whenever the connect was slower than the
-            // transcription, which is exactly what 'I cannot send' looked like.
-            var chunks = withContext(Dispatchers.IO) { pad.sendTypeText(text) }
-            if (chunks < 0) {
-                padBusy = true
-                val device = withContext(Dispatchers.IO) { pickPad(pad, padPrefs) }
-                if (device != null) {
-                    padReady = true
-                    padPrefs.edit().putString(PAD_ADDRESS, device.address).apply()
-                    chunks = withContext(Dispatchers.IO) { pad.sendTypeText(text) }
-                }
-                padBusy = false
-            }
-            if (chunks >= 0) {
-                sent = true
-                deliveryOk = true
-                delivery = "Sent to computer (${chunks} chunk${if (chunks == 1) "" else "s"})"
-            } else {
-                // Leave the transcript unsent so the Send button stays visible
-                // and the user can retry without dictating again.
-                sent = false
-                padReady = false
-                deliveryOk = false
-                delivery = "Not sent. Tap Send to retry."
-            }
-        }
-    }
-
-    /**
-     * Routes finished text wherever [Settings.sendTarget] points.
-     *
-     * The phone analogue of the desktop injection method: there is no cross-app
-     * keystroke injection without shipping an IME, so the choices are the pad,
-     * the clipboard, or the share sheet.
-     */
+    /** Routes finished text to the clipboard, or to the share sheet. */
     fun deliver(text: String) {
         val out = outgoingText(text, settings)
         if (out.isBlank()) return
-        when (settings.sendTarget) {
-            SEND_CLIPBOARD -> {
-                val clip = context.getSystemService(ClipboardManager::class.java)
-                clip?.setPrimaryClip(ClipData.newPlainText("Dictation", out))
-                deliveryOk = true
-                delivery = "Copied to clipboard"
-                sent = true
+        if (settings.sendTarget == SEND_SHARE) {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, out)
             }
-            SEND_SHARE -> {
-                val send = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, out)
-                }
-                context.startActivity(Intent.createChooser(send, "Send dictation"))
-                deliveryOk = true
-                delivery = "Share sheet opened"
-                sent = true
-            }
-            else -> sendToPad(out)
+            context.startActivity(Intent.createChooser(send, "Send dictation"))
+            deliveryOk = true
+            delivery = "Share sheet opened"
+            sent = true
+        } else {
+            val clip = context.getSystemService(ClipboardManager::class.java)
+            clip?.setPrimaryClip(ClipData.newPlainText("Dictation", out))
+            deliveryOk = true
+            delivery = "Copied to clipboard"
+            sent = true
         }
     }
 
@@ -294,7 +235,7 @@ private fun HandsetScreen(wavPath: String? = null) {
                 status = ""
                 sent = false
                 // Auto-send is the default: stop talking and the text is
-                // already on the computer. With it off, the Send button
+                // already on the clipboard. With it off, the Send button
                 // appears under the transcript instead. In edit mode the box
                 // is the point, so the take always waits for Send.
                 if (settings.autoSend && !settings.editBeforeSend) deliver(it.text)
@@ -386,48 +327,12 @@ private fun HandsetScreen(wavPath: String? = null) {
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("Dictation Handset", style = MaterialTheme.typography.titleLarge) },
+                title = { Text("Confide", style = MaterialTheme.typography.titleLarge) },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                     titleContentColor = MaterialTheme.colorScheme.onSurface,
                 ),
                 actions = {
-                    // Same affordance as SecretPad: one Bluetooth glyph carries the link
-                    // state, tap to find and connect.
-                    PadIcon(
-                        ready = padReady,
-                        busy = padBusy,
-                        onClick = {
-                            scope.launch {
-                                padBusy = true
-                                padNotice = ""
-                                val device = withContext(Dispatchers.IO) { pickPad(pad, padPrefs) }
-                                if (device == null) {
-                                    padNotice = "No pad found. Check that it is powered and bonded."
-                                    padReady = false
-                                    padInfo = null
-                                } else {
-                                    padReady = true
-                                    padPrefs.edit().putString(PAD_ADDRESS, device.address).apply()
-                                    // Proves the write + notify round trip before
-                                    // anything depends on it: a PING that comes
-                                    // back means the pad is listening and the ACK
-                                    // path works, so a later "nothing typed" is a
-                                    // typing problem, not a plumbing problem.
-                                    val pong = withContext(Dispatchers.IO) { pad.ping() }
-                                    Log.i("PadClient", "self test ping=$pong")
-                                    // Control channel: ask the firmware for its own
-                                    // state. This is the thing streaming could never
-                                    // tell us - transport, active layers, battery.
-                                    val info = withContext(Dispatchers.IO) { pad.readInfo() }
-                                    padInfo = info
-                                    Log.i("PadClient", "state ${info?.summary()}")
-                                    padNotice = ""
-                                }
-                                padBusy = false
-                            }
-                        },
-                    )
                     IconButton(onClick = { showSettings = true }) {
                         Icon(
                             Icons.Filled.Settings,
@@ -474,10 +379,6 @@ private fun HandsetScreen(wavPath: String? = null) {
                 stage = stage,
                 recording = recording,
                 transcribing = transcribing,
-                padReady = padReady,
-                padBusy = padBusy,
-                padInfo = padInfo,
-                padNotice = padNotice,
                 notice = notice,
             )
 
@@ -514,7 +415,7 @@ private fun HandsetScreen(wavPath: String? = null) {
                         text = transcript,
                         // The Send button is the safety net: it appears when auto-send
                         // is off, and also when an automatic send failed, so a
-                        // transcript is never stranded with no way to the computer.
+                        // transcript is never stranded with no way to its target.
                         canSend = !sent,
                         onCopy = { copyTranscript() },
                         onSend = { deliver(transcript) },
@@ -536,19 +437,15 @@ private fun HandsetScreen(wavPath: String? = null) {
 /**
  * The whole link and engine state, in one place.
  *
- * The screen used to carry three competing lines (`Done`, the pad payload, the engine
- * word) plus a button label. This collapses them to one primary word and one pad word,
- * and only a real failure gets a third line.
+ * The screen used to carry three competing lines (`Done`, the link payload, the engine
+ * word) plus a button label. This collapses them to one primary word, and only a real
+ * failure gets a third line.
  */
 @Composable
 private fun StatusLine(
     stage: Stage,
     recording: Boolean,
     transcribing: Boolean,
-    padReady: Boolean,
-    padBusy: Boolean,
-    padInfo: PadClient.PadInfo?,
-    padNotice: String,
     notice: String,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -567,21 +464,6 @@ private fun StatusLine(
         stage == Stage.Ready -> colors.primary
         else -> colors.onSurfaceVariant
     }
-    // Transport and battery are worth showing. The layer mask and the device
-    // identifier are not: they are firmware internals, not things a user acts on.
-    val pad = when {
-        padBusy -> "Finding pad"
-        padReady -> buildList {
-            add("Pad connected")
-            padInfo?.let {
-                add(it.transportName)
-                if (it.battery != 0xFF) add("${it.battery}%")
-            }
-        }.joinToString(", ")
-        padNotice.isNotEmpty() -> padNotice
-        else -> "Pad not connected"
-    }
-
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -600,13 +482,6 @@ private fun StatusLine(
                 color = if (stage == Stage.Error) colors.error else colors.onSurface,
             )
         }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            pad,
-            style = MaterialTheme.typography.bodySmall,
-            color = if (padNotice.isNotEmpty() && !padReady) colors.error else colors.onSurfaceVariant,
-            modifier = Modifier.padding(start = 18.dp),
-        )
         if (notice.isNotEmpty()) {
             Spacer(Modifier.height(4.dp))
             Text(
@@ -921,7 +796,7 @@ private fun DictationButton(
     }
 }
 
-/** Microphone glyph, drawn inline like the Bluetooth rune: no 10 MB icon dependency. */
+/** Microphone glyph, drawn inline: no 10 MB icon dependency. */
 @Composable
 private fun MicGlyph(tint: Color, modifier: Modifier = Modifier) {
     Canvas(modifier) {
@@ -947,103 +822,6 @@ private fun MicGlyph(tint: Color, modifier: Modifier = Modifier) {
     }
 }
 
-/**
- * Pad link affordance, the same pattern SecretPad uses: one Bluetooth glyph in the title
- * row, tap to find and connect, and the glyph itself carries the state.
- *
- * Lucide's bluetooth geometry is drawn inline rather than pulled from an icon
- * dependency: it is ten lines of path, and material-icons-extended is 10 MB for it.
- * Shape changes only on a real state change (connected vs not), so a failed scan does
- * not make the icon flicker between glyphs.
- */
-@Composable
-private fun PadIcon(ready: Boolean, busy: Boolean, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val tint = when {
-        ready -> colors.primary
-        busy -> Color(0xFFE0A65F)
-        else -> colors.onSurfaceVariant
-    }
-    val label = when {
-        ready -> "Pad connected. Tap to reconnect."
-        busy -> "Finding pad."
-        else -> "Pad not connected. Tap to connect."
-    }
-    IconButton(onClick = onClick) {
-        Canvas(
-            Modifier
-                .size(24.dp)
-                .semantics { contentDescription = label },
-        ) {
-            val s = size.minDimension / 24f
-            translate((size.width - 24f * s) / 2f, (size.height - 24f * s) / 2f) {
-                scale(s, Offset.Zero) { drawBluetoothGlyph(tint, ready, busy) }
-            }
-        }
-    }
-}
-
-/** Bluetooth rune; side ticks when connected, a slash when it is not. */
-private fun DrawScope.drawBluetoothGlyph(tint: Color, connected: Boolean, busy: Boolean) {
-    val stroke = Stroke(width = 2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    val rune = Path().apply {
-        moveTo(7f, 7f)
-        lineTo(17f, 17f)
-        lineTo(12f, 22f)
-        lineTo(12f, 2f)
-        lineTo(17f, 7f)
-        lineTo(7f, 17f)
-    }
-    drawPath(rune, tint, style = stroke)
-    when {
-        connected -> {
-            drawLine(tint, Offset(18f, 12f), Offset(21f, 12f), 2f, StrokeCap.Round)
-            drawLine(tint, Offset(3f, 12f), Offset(6f, 12f), 2f, StrokeCap.Round)
-        }
-        busy -> Unit // plain rune: searching, not an error
-        else -> drawLine(tint, Offset(2f, 2f), Offset(22f, 22f), 2f, StrokeCap.Round)
-    }
-}
-
 private class EngineHolder {
     var transcriber: Transcriber? = null
-}
-
-private suspend fun pickPad(pad: PadClient, prefs: android.content.SharedPreferences): BluetoothDevice? {
-    for (device in padCandidates(pad, prefs)) {
-        // connect() does discovery and fails if the manager service is missing, so a
-        // wrong identity in the bond table is skipped instead of reported as a failure.
-        if (pad.connect(device)) return device
-    }
-    // Nothing bonded answered: the pad may be advertising under its app identity, or
-    // bonded under an identity Android no longer lists. One scan, then one attempt.
-    val scanned = scanOnce(pad) ?: return null
-    return if (pad.connect(scanned)) scanned else null
-}
-
-/** One scan, first hit only. Stops the scan as soon as a device answers. */
-private suspend fun scanOnce(pad: PadClient): BluetoothDevice? = runCatching {
-    kotlinx.coroutines.withTimeoutOrNull(25_000) {
-        pad.scan().firstOrNull()?.device
-    }
-}.getOrNull()
-
-/**
- * Devices worth trying, in order.
- *
- * Both pad identities are bonded under the same cached name, so the list is a
- * candidate set, not an answer: the keyboard identity (...:DF) has no manager
- * service and is skipped by connect(). A remembered address goes first because it
- * is the only one that survives a restart without a name lookup.
- */
-private suspend fun padCandidates(
-    pad: PadClient,
-    prefs: android.content.SharedPreferences,
-): List<BluetoothDevice> {
-    val candidates = LinkedHashSet<BluetoothDevice>()
-    prefs.getString(PAD_ADDRESS, null)?.let { address -> pad.deviceFor(address)?.let(candidates::add) }
-    val bonded = runCatching { pad.bondedCandidates() }.getOrElse { emptyList() }
-    bonded.forEach(candidates::add)
-    Log.i("PadClient", "candidates=${candidates.size} bonded=${bonded.size}")
-    return candidates.toList()
 }

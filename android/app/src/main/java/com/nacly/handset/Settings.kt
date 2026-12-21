@@ -50,7 +50,6 @@ val LANGUAGES: Map<String, String> = linkedMapOf(
 const val TRANSCRIPT_CLEAN = "clean"
 const val TRANSCRIPT_VERBATIM = "verbatim"
 
-const val SEND_PAD = "pad"
 const val SEND_CLIPBOARD = "clipboard"
 const val SEND_SHARE = "share"
 
@@ -78,7 +77,7 @@ data class Settings(
     val threads: Int = 4,
 
     // Output
-    val sendTarget: String = SEND_PAD,
+    val sendTarget: String = SEND_CLIPBOARD,
     val appendTrailingSpace: Boolean = true,
     // Off by default: the text lands on the computer and waits there, so nothing
     // is submitted until Enter is pressed - on the computer, or by turning this
@@ -129,7 +128,7 @@ data class Settings(
         language = if (LANGUAGES.containsKey(language)) language else "en",
         transcriptMode = if (transcriptMode == TRANSCRIPT_VERBATIM) TRANSCRIPT_VERBATIM else TRANSCRIPT_CLEAN,
         threads = threads.coerceIn(1, 8),
-        sendTarget = if (sendTarget in setOf(SEND_PAD, SEND_CLIPBOARD, SEND_SHARE)) sendTarget else SEND_PAD,
+        sendTarget = if (sendTarget == SEND_SHARE) SEND_SHARE else SEND_CLIPBOARD,
         pttMode = if (pttMode == PTT_TOGGLE) PTT_TOGGLE else PTT_HOLD,
         bubbleInsertMode = if (bubbleInsertMode == INSERT_CLIPBOARD) INSERT_CLIPBOARD else INSERT_ACCESSIBILITY,
         replacements = replacements
@@ -193,7 +192,7 @@ data class Settings(
                 language = raw.optString("language", "en"),
                 transcriptMode = raw.optString("transcript_mode", TRANSCRIPT_CLEAN),
                 threads = raw.optInt("threads", 4),
-                sendTarget = raw.optString("send_target", SEND_PAD),
+                sendTarget = raw.optString("send_target", SEND_CLIPBOARD),
                 appendTrailingSpace = raw.optBoolean("append_trailing_space", true),
                 enterAfter = raw.optBoolean("enter_after", false),
                 autoSend = raw.optBoolean("auto_send", true),
