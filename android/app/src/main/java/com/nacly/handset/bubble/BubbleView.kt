@@ -39,6 +39,8 @@ class BubbleView(
     /** Deltas since the previous move, so the service only adds to its x/y. */
     var onDrag: ((dx: Float, dy: Float) -> Unit)? = null
     var onDrop: (() -> Unit)? = null
+    /** Long press: cancels the take that is being recorded. */
+    var onLongPress: (() -> Unit)? = null
 
     private val density = resources.displayMetrics.density
     private val radius = 28f * density
@@ -59,6 +61,15 @@ class BubbleView(
     private var lastX = 0f
     private var lastY = 0f
     private var dragging = false
+    private var longPressed = false
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val longPress = Runnable {
+        if (!dragging) {
+            longPressed = true
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            onLongPress?.invoke()
+        }
+    }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val size = (radius * 2f).toInt()
@@ -96,6 +107,8 @@ class BubbleView(
                 lastX = downX
                 lastY = downY
                 dragging = false
+                longPressed = false
+                handler.postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
@@ -103,6 +116,7 @@ class BubbleView(
                     dragging = true
                 }
                 if (dragging) {
+                    handler.removeCallbacks(longPress)
                     onDrag?.invoke(event.rawX - lastX, event.rawY - lastY)
                     lastX = event.rawX
                     lastY = event.rawY
@@ -110,10 +124,16 @@ class BubbleView(
                 return true
             }
             MotionEvent.ACTION_UP -> {
-                if (dragging) onDrop?.invoke() else performClick()
+                handler.removeCallbacks(longPress)
+                when {
+                    longPressed -> Unit
+                    dragging -> onDrop?.invoke()
+                    else -> performClick()
+                }
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
+                handler.removeCallbacks(longPress)
                 if (dragging) onDrop?.invoke()
                 return true
             }

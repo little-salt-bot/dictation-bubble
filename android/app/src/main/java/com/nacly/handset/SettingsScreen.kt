@@ -201,10 +201,11 @@ fun SettingsScreen(
                     label = "Bubble text goes to",
                     value = if (settings.bubbleInsertMode == INSERT_CLIPBOARD) "Clipboard" else "Focused field",
                     options = listOf(
-                        INSERT_ACCESSIBILITY to "Focused field (accessibility)",
-                        INSERT_CLIPBOARD to "Clipboard",
+                        INSERT_ACCESSIBILITY to "Focused field (types only)",
+                        INSERT_CLIPBOARD to "Clipboard (copies only)",
                     ),
                     onSelect = { onChange(settings.copy(bubbleInsertMode = it)) },
+                    hint = "One or the other. Typing never touches the clipboard.",
                 )
                 RowDivider()
                 SwitchRow(

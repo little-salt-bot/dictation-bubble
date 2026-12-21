@@ -4,69 +4,64 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
-import com.nacly.handset.INSERT_ACCESSIBILITY
+import com.nacly.handset.INSERT_CLIPBOARD
 
 /**
- * Puts finished text into the field that has focus.
+ * Puts finished text into the field that has focus, or on the clipboard. Never both.
  *
- * Android has no cross-app typing API outside an IME, so the options are an
- * accessibility action on the focused node, or the clipboard.
+ * "Focused field" uses accessibility actions only and leaves the clipboard alone: the
+ * user asked for typing, and a dictation that silently replaces the clipboard is not
+ * that. "Clipboard" writes the clip and types nothing.
  *
- * An empty field gets ACTION_SET_TEXT: no read of its contents, no clipboard
- * touched. A field that already holds text gets ACTION_PASTE, which inserts at
- * the cursor and leaves the rest of the field alone. That matters because some
- * apps (Signal) report their placeholder hint as the node's text, and a rewrite
- * would type the hint in front of the transcript. ACTION_SET_TEXT stays as the
- * fallback for a field that refuses paste, and the clipboard is the last resort.
+ * A field that already holds text gets ACTION_SET_TEXT with the old text in front.
+ * Some apps (Signal) report their placeholder hint as the node's text, so a text
+ * equal to the node's hint is treated as an empty box.
  */
 object Inserter {
     private const val TAG = "Inserter"
 
-    /** @return "field", "paste" or "clipboard" - what actually happened. */
+    /** @return "field" or "clipboard", or "none" when there was nowhere to type. */
     fun insert(text: String, service: KeyWatcherService, context: Context, mode: String): String {
         if (text.isEmpty()) return "none"
+        if (mode == INSERT_CLIPBOARD) {
+            copyToClipboard(context, text)
+            Log.i(TAG, "clipboard mode")
+            return "clipboard"
+        }
         val root = service.rootInActiveWindow
         val node = root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
             ?: root?.takeIf { it.isEditable }
-        if (mode == INSERT_ACCESSIBILITY && node != null && node.isEditable) {
-            val existing = existingText(node)
-            if (existing.isEmpty()) {
-                if (setText(node, text)) {
-                    Log.i(TAG, "field via ACTION_SET_TEXT")
-                    return "field"
-                }
-            } else {
-                if (paste(node, context, text)) {
-                    Log.i(TAG, "field via ACTION_PASTE (had ${existing.length} chars)")
-                    return "paste"
-                }
-                if (setText(node, appendTo(existing, text))) {
-                    Log.i(TAG, "field via ACTION_SET_TEXT (had ${existing.length} chars)")
-                    return "field"
-                }
-            }
+        if (node == null || !node.isEditable) {
+            Log.i(TAG, "no editable field in focus")
+            return "none"
         }
-        copyToClipboard(context, text)
-        Log.i(TAG, "clipboard mode=$mode editable=${node?.isEditable}")
-        return "clipboard"
+        val existing = existingText(node)
+        val combined = if (existing.isEmpty()) text else appendTo(existing, text)
+        if (setText(node, combined)) {
+            Log.i(TAG, "typed into field (had ${existing.length} chars)")
+            return "field"
+        }
+        Log.i(TAG, "field refused ACTION_SET_TEXT")
+        return "none"
     }
 
     /**
-     * The field's real text.
+     * The field's real text, empty when the box is empty or shows its hint.
      *
-     * Empty when the box is empty. Signal and some other apps hand back their
-     * placeholder hint as node.text, which is not content: a rewrite would put
-     * "Signal message" in front of whatever was said.
+     * Signal hands the placeholder ("Signal message") back as node.text, and typing
+     * that in front of the transcript is wrong. Lengths go to the log, not the text.
      */
     private fun existingText(node: AccessibilityNodeInfo): String {
         val raw = runCatching { node.text?.toString() }.getOrNull().orEmpty()
         if (raw.isEmpty()) return ""
         val hint = runCatching { node.hintText?.toString() }.getOrNull()
-        if (hint != null && raw == hint) return ""
+        if (hint != null && raw == hint) {
+            Log.i(TAG, "field text equals its hint (${raw.length} chars), treating as empty")
+            return ""
+        }
+        Log.i(TAG, "field text ${raw.length} chars, hint=${hint?.length ?: "none"}")
         return raw
     }
 
@@ -87,29 +82,6 @@ object Inserter {
         }
         node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selection)
         return true
-    }
-
-    /**
-     * Inserts at the cursor through the clipboard. The user's clip comes back
-     * shortly after, unless this Android build will not let a background service
-     * read it (Android 10+), in which case the transcript stays on the clipboard.
-     */
-    private fun paste(node: AccessibilityNodeInfo, context: Context, text: String): Boolean {
-        val manager = context.getSystemService(ClipboardManager::class.java) ?: return false
-        val previous = runCatching { manager.primaryClip }.getOrNull()
-        runCatching { manager.setPrimaryClip(ClipData.newPlainText("Confide", text)) }
-            .onFailure { return false }
-        val ok = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
-        if (previous != null) {
-            val restore = Runnable { runCatching { manager.setPrimaryClip(previous) } }
-            if (ok) {
-                // Long enough for the app to read the clipboard on its own thread.
-                Handler(Looper.getMainLooper()).postDelayed(restore, 800)
-            } else {
-                restore.run()
-            }
-        }
-        return ok
     }
 
     fun copyToClipboard(context: Context, text: String) {

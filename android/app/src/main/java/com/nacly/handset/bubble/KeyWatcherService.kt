@@ -140,6 +140,7 @@ class KeyWatcherService : AccessibilityService() {
             return
         }
         val view = BubbleView(this) { toggleDictation() }
+        view.onLongPress = { cancelDictation() }
         view.state = DictationBus.state
         view.contentDescription = "Dictate"
         val density = resources.displayMetrics.density
@@ -233,6 +234,21 @@ class KeyWatcherService : AccessibilityService() {
                 Intent(this, GateActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         }
+    }
+
+    /**
+     * Long press on the bubble: stop the take and throw the audio away.
+     *
+     * Only while recording. A cancel that arrives when the service is not running
+     * would start it, and a foreground start with nothing to show is refused.
+     */
+    private fun cancelDictation() {
+        if (DictationBus.state != BubbleState.Recording) return
+        runCatching {
+            startService(
+                Intent(this, DictationService::class.java).setAction(DictationService.ACTION_CANCEL)
+            )
+        }.onFailure { Log.e(TAG, "cancel refused: ${it.message}") }
     }
 
     fun insert(text: String, mode: String): String = Inserter.insert(text, this, this, mode)

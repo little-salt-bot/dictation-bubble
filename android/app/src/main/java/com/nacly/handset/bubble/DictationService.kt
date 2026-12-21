@@ -6,6 +6,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
+import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
@@ -58,6 +59,7 @@ class DictationService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action ?: ACTION_TOGGLE) {
             ACTION_TOGGLE -> toggle()
+            ACTION_CANCEL -> cancel()
         }
         return START_NOT_STICKY
     }
@@ -75,6 +77,15 @@ class DictationService : Service() {
             BubbleState.Recording -> stopAndTranscribe()
             BubbleState.Busy -> Unit
         }
+    }
+
+    /** Long-press on the bubble, or Cancel in the notification: drop the take. */
+    private fun cancel() {
+        if (DictationBus.state != BubbleState.Recording) return
+        capture.stop()
+        Log.i(TAG, "cancelled")
+        Toast.makeText(this, "Cancelled", Toast.LENGTH_SHORT).show()
+        finish()
     }
 
     private fun startRecording() {
@@ -99,6 +110,8 @@ class DictationService : Service() {
         warmUp(this)
         DictationBus.set(BubbleState.Recording)
         DictationTileService.refresh(this)
+        // Rebuild with the Cancel action, which only recording shows.
+        updateNotification("Listening")
         Log.i(TAG, "listening")
     }
 
@@ -152,8 +165,9 @@ class DictationService : Service() {
             "clipboard"
         }
         Log.i(TAG, "delivered=$how chars=${text.length}")
-        if (how == "clipboard") {
-            Toast.makeText(this, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+        when (how) {
+            "clipboard" -> Toast.makeText(this, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+            "none" -> Toast.makeText(this, "No text field to type into", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -182,15 +196,25 @@ class DictationService : Service() {
         }
     }
 
-    private fun buildNotification(text: String): Notification =
-        NotificationCompat.Builder(this, CHANNEL)
+    private fun buildNotification(text: String): Notification {
+        val builder = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("Confide")
             .setContentText(text)
             .setOngoing(true)
             .setSilent(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .build()
+        if (DictationBus.state == BubbleState.Recording) {
+            val cancel = PendingIntent.getService(
+                this,
+                1,
+                Intent(this, DictationService::class.java).setAction(ACTION_CANCEL),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            builder.addAction(0, "Cancel", cancel)
+        }
+        return builder.build()
+    }
 
     private fun finish() {
         DictationBus.set(BubbleState.Idle)
@@ -209,6 +233,7 @@ class DictationService : Service() {
         private const val MIN_SAMPLES = 8_000
 
         const val ACTION_TOGGLE = "com.nacly.dctbubble.action.TOGGLE"
+        const val ACTION_CANCEL = "com.nacly.dctbubble.action.CANCEL"
 
         @Volatile private var appContext: Context? = null
         @Volatile private var transcriber: Transcriber? = null
