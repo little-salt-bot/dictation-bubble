@@ -8,9 +8,11 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import com.nacly.handset.MicLevel
 import com.nacly.handset.R
 import kotlin.math.abs
 
@@ -32,9 +34,36 @@ class BubbleView(
         set(value) {
             if (field != value) {
                 field = value
+                if (value == BubbleState.Recording) post { choreographer.postFrameCallback(frame) }
                 invalidate()
             }
         }
+
+    /** How far the icon has swollen with the voice, 0..1, smoothed per frame. */
+    private var swell = 0f
+    private val choreographer = Choreographer.getInstance()
+    private val frame = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (state != BubbleState.Recording) {
+                swell = 0f
+                invalidate()
+                return
+            }
+            // Speech peaks sit well below full scale; x4 lets a normal voice reach the top.
+            val target = (MicLevel.value * 4f).coerceIn(0f, 1f)
+            // Fast attack, slow release: a syllable swells the icon at once and the
+            // gap between syllables lets it fall back instead of flickering.
+            swell = if (target > swell) swell + (target - swell) * 0.45f else swell * 0.85f
+            invalidate()
+            choreographer.postFrameCallback(this)
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        choreographer.removeFrameCallback(frame)
+        swell = 0f
+        super.onDetachedFromWindow()
+    }
 
     /** Deltas since the previous move, so the service only adds to its x/y. */
     var onDrag: ((dx: Float, dy: Float) -> Unit)? = null
@@ -88,14 +117,15 @@ class BubbleView(
 
         val bitmap = icon
         if (bitmap != null) {
-            val side = radius * 1.55f
+            // 1.25 keeps the largest icon inside the 2*radius window.
+            val side = radius * 1.55f * (1f + 0.25f * swell)
             val dst = RectF(cx - side / 2f, cy - side / 2f, cx + side / 2f, cy + side / 2f)
             canvas.drawBitmap(bitmap, null, dst, iconPaint)
         }
 
         if (state == BubbleState.Recording) {
             stroke.color = Color.WHITE
-            canvas.drawCircle(cx, cy, radius - 4f * density, stroke)
+            canvas.drawCircle(cx, cy, (radius - 4f * density) * (1f + 0.06f * swell), stroke)
         }
     }
 

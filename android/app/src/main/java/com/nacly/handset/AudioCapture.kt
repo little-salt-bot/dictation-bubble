@@ -12,6 +12,16 @@ import java.nio.ByteOrder
 import kotlin.concurrent.thread
 
 /**
+ * Peak amplitude of the microphone, 0..1, readable from anywhere that draws a level.
+ *
+ * [AudioCapture] writes it every chunk while recording and clears it on stop, so the
+ * bubble can follow the voice without holding a reference to the capture.
+ */
+object MicLevel {
+    @Volatile var value: Float = 0f
+}
+
+/**
  * 16 kHz mono float capture straight into memory.
  *
  * The model wants float32 at 16 kHz, and AudioRecord can deliver exactly that
@@ -61,7 +71,9 @@ class AudioCapture(private val sampleRate: Int = 16_000) {
         rec.startRecording()
 
         worker = thread(name = "audio-capture", isDaemon = true) {
-            val chunk = FloatArray(sampleRate / 5) // 200 ms
+            // 40 ms chunks: fast enough for the bubble to follow the voice, and the
+            // transcription does not care how the samples are split.
+            val chunk = FloatArray(sampleRate / 25)
             while (running) {
                 val read = rec.read(chunk, 0, chunk.size, AudioRecord.READ_BLOCKING)
                 if (read <= 0) continue
@@ -74,6 +86,7 @@ class AudioCapture(private val sampleRate: Int = 16_000) {
                     if (magnitude > peak) peak = magnitude
                 }
                 level = peak
+                MicLevel.value = peak
                 synchronized(buffer) { buffer.write(bytes) }
             }
         }
@@ -92,6 +105,7 @@ class AudioCapture(private val sampleRate: Int = 16_000) {
         }
         record = null
         level = 0f
+        MicLevel.value = 0f
 
         val bytes = synchronized(buffer) {
             val copy = buffer.toByteArray()
