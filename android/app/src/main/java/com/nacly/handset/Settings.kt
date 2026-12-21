@@ -98,6 +98,10 @@ data class Settings(
     // clipboard chip.
     val bubbleInsertMode: String = INSERT_ACCESSIBILITY,
     val bubblePulse: String = PULSE_BIG,
+    // The Confide keyboard draws its bar. Off: the keyboard stays the current input
+    // method but draws nothing, so the screen keeps every pixel and commitText still
+    // lands at the cursor.
+    val imeBar: Boolean = true,
     // Where the bubble was left, in screen pixels. -1 means "not placed yet".
     val bubbleX: Int = -1,
     val bubbleY: Int = -1,
@@ -146,6 +150,7 @@ data class Settings(
         put("bubble_keyboard_only", bubbleKeyboardOnly)
         put("bubble_insert_mode", bubbleInsertMode)
         put("bubble_pulse", bubblePulse)
+        put("ime_bar", imeBar)
         put("bubble_x", bubbleX)
         put("bubble_y", bubbleY)
         put("replacements", JSONArray().apply {
@@ -196,6 +201,7 @@ data class Settings(
                 bubbleKeyboardOnly = raw.optBoolean("bubble_keyboard_only", true),
                 bubbleInsertMode = raw.optString("bubble_insert_mode", INSERT_ACCESSIBILITY),
                 bubblePulse = raw.optString("bubble_pulse", PULSE_BIG),
+                imeBar = raw.optBoolean("ime_bar", true),
                 bubbleX = raw.optInt("bubble_x", -1),
                 bubbleY = raw.optInt("bubble_y", -1),
                 replacements = rules,

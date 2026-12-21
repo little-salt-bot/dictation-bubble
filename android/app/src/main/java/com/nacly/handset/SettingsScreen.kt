@@ -246,9 +246,16 @@ fun SettingsScreen(
                 val imeEnabled = remember {
                     imm?.enabledInputMethodList?.any { it.packageName == bubbleContext.packageName } == true
                 }
+                val currentIme = remember {
+                    AndroidSettings.Secure.getString(
+                        bubbleContext.contentResolver,
+                        AndroidSettings.Secure.DEFAULT_INPUT_METHOD,
+                    ).orEmpty()
+                }
                 NavigationRow(
                     label = "Confide keyboard (IME)",
                     value = when {
+                        currentIme.startsWith(bubbleContext.packageName) -> "Current keyboard"
                         imeEnabled -> "On — switch keyboards to pick it"
                         imeListed -> "Off — tap, then Manage on-screen keyboards"
                         else -> "Not listed by the system"
@@ -256,6 +263,14 @@ fun SettingsScreen(
                     onClick = {
                         bubbleContext.startActivity(Intent(AndroidSettings.ACTION_INPUT_METHOD_SETTINGS))
                     },
+                )
+                RowDivider()
+                SwitchRow(
+                    label = "Keyboard bar",
+                    hint = "Off: the Confide keyboard draws nothing. The screen keeps its " +
+                        "height, and the bubble or the tile still puts text at the cursor.",
+                    checked = settings.imeBar,
+                    onChange = { onChange(settings.copy(imeBar = it)) },
                 )
                 RowDivider()
                 NavigationRow(

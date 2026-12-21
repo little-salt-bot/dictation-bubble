@@ -1,6 +1,9 @@
 package com.nacly.handset.bubble
 
 import android.content.Intent
+import android.util.Log
+import com.nacly.handset.Settings
+import android.view.ViewGroup
 import android.graphics.Color
 import android.inputmethodservice.InputMethodService
 import android.view.Gravity
@@ -43,6 +46,19 @@ class ConfideImeService : InputMethodService() {
     }
 
     override fun onCreateInputView(): View {
+        if (!Settings.load(this).imeBar) {
+            // Nothing drawn: this keyboard is still the current input method, so
+            // commitText still lands at the cursor, but the screen keeps its height.
+            Log.i(TAG, "input view hidden, bar off")
+            return View(this).apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    0,
+                )
+                minimumHeight = 0
+                setPadding(0, 0, 0, 0)
+            }
+        }
         val density = resources.displayMetrics.density
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -148,6 +164,8 @@ class ConfideImeService : InputMethodService() {
     }
 
     companion object {
+        private const val TAG = "ConfideIme"
+
         @Volatile var instance: ConfideImeService? = null
             private set
 

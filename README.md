@@ -12,7 +12,10 @@ call is the one-time model download.
 - `android/` — the Android app, package `com.nacly.dctbubble`.
   - `bubble/KeyWatcherService.kt` — accessibility service: finds the IME window,
     draws the bubble as a `TYPE_ACCESSIBILITY_OVERLAY` window, inserts text with
-    `ACTION_SET_TEXT` (then `ACTION_PASTE`, then clipboard).
+    `ACTION_PASTE` at the cursor (the transcript stays on the clipboard).
+  - `bubble/ConfideImeService.kt` — dictation-only keyboard. While it is the
+    current keyboard, `commitText` puts text at the cursor with no clipboard.
+    Settings > Keyboard bar off: it draws nothing, so the screen keeps its height.
   - `bubble/DictationService.kt` — microphone foreground service. Owns one
     `AudioCapture` and one `Transcriber` for every take.
   - `bubble/DictationTileService.kt` — Quick Settings tile "Confide".
