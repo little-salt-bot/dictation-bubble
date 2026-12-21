@@ -11,16 +11,21 @@ import com.nacly.handset.INSERT_CLIPBOARD
 /**
  * Puts finished text into the field that has focus, or on the clipboard. Never both.
  *
- * "Focused field" uses accessibility actions only and leaves the clipboard alone: the
- * user asked for typing, and a dictation that silently replaces the clipboard is not
- * that. "Clipboard" writes the clip and types nothing.
+ * Android has no "insert at cursor" accessibility action: ACTION_SET_TEXT replaces the
+ * whole field. Typing therefore reads the field, appends the transcript and sets the
+ * whole thing back, with the cursor at the end. An empty box gets the transcript alone.
  *
- * A field that already holds text gets ACTION_SET_TEXT with the old text in front.
- * Some apps (Signal) report their placeholder hint as the node's text, so a text
- * equal to the node's hint is treated as an empty box.
+ * The catch is telling "empty" from "has text", because some apps report their
+ * placeholder as the field's text:
+ *   - Signal sets text = hint and also hintText, so a text equal to the hint is empty.
+ *   - Telegram sets text = hint and leaves hintText null when the box is empty, so the
+ *     hint check cannot fire. There the field is asked where its cursor may go:
+ *     ACTION_SET_SELECTION with an oversized index clamps to the real text length, so a
+ *     selection that lands at 0 means the box is empty.
  */
 object Inserter {
     private const val TAG = "Inserter"
+    private const val PROBE_INDEX = 1_000_000
 
     /** @return "field" or "clipboard", or "none" when there was nowhere to type. */
     fun insert(text: String, service: KeyWatcherService, context: Context, mode: String): String {
@@ -47,12 +52,7 @@ object Inserter {
         return "none"
     }
 
-    /**
-     * The field's real text, empty when the box is empty or shows its hint.
-     *
-     * Signal hands the placeholder ("Signal message") back as node.text, and typing
-     * that in front of the transcript is wrong. Lengths go to the log, not the text.
-     */
+    /** The field's real text, empty when the box is empty or shows its hint. */
     private fun existingText(node: AccessibilityNodeInfo): String {
         val raw = runCatching { node.text?.toString() }.getOrNull().orEmpty()
         if (raw.isEmpty()) return ""
@@ -61,8 +61,27 @@ object Inserter {
             Log.i(TAG, "field text equals its hint (${raw.length} chars), treating as empty")
             return ""
         }
-        Log.i(TAG, "field text ${raw.length} chars, hint=${hint?.length ?: "none"}")
+        // No usable hint: ask the field where its cursor can go. A placeholder is not
+        // content, so an empty box clamps the cursor to 0.
+        val probe = probeCursorPosition(node)
+        Log.i(TAG, "field text ${raw.length} chars, hint=${hint?.length ?: "none"}, cursor=$probe")
+        if (probe == 0) return ""
         return raw
+    }
+
+    /**
+     * Moves the cursor past the end and reads where it landed: the real text length,
+     * or -1 when the field refused the action.
+     */
+    private fun probeCursorPosition(node: AccessibilityNodeInfo): Int {
+        val args = Bundle().apply {
+            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, PROBE_INDEX)
+            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, PROBE_INDEX)
+        }
+        if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, args)) return -1
+        if (!runCatching { node.refresh() }.getOrDefault(false)) return -1
+        val end = node.textSelectionEnd
+        return if (end in 0 until PROBE_INDEX) end else -1
     }
 
     private fun appendTo(existing: String, text: String): String = buildString {
