@@ -79,12 +79,8 @@ private val ROW_MIN_HEIGHT = 56.dp
 fun SettingsScreen(
     settings: Settings,
     onChange: (Settings) -> Unit,
-    onClose: () -> Unit,
+    modelCard: @Composable () -> Unit,
 ) {
-    // This screen is Compose state, not a navigation destination, so a system back press
-    // used to leave the app instead of closing the screen. Send it to onClose instead.
-    BackHandler { onClose() }
-
     var showReplacements by remember { mutableStateOf(false) }
     if (showReplacements) {
         ReplacementsScreen(
@@ -113,18 +109,8 @@ fun SettingsScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        // Outside the scrolling body: the only way back must not scroll out of reach.
         TopAppBar(
-            title = { Text("Settings", style = MaterialTheme.typography.titleLarge) },
-            navigationIcon = {
-                IconButton(onClick = onClose) {
-                    Icon(
-                        Icons.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            },
+            title = { Text("Confide", style = MaterialTheme.typography.titleLarge) },
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = MaterialTheme.colorScheme.background,
                 titleContentColor = MaterialTheme.colorScheme.onSurface,
@@ -138,6 +124,8 @@ fun SettingsScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
+
+            modelCard()
 
             // ---- Model ----
             SettingsGroup("Model") {

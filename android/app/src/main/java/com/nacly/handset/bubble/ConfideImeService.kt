@@ -8,7 +8,6 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.TextView
 
 /**
  * Dictation-only keyboard.
@@ -26,7 +25,6 @@ import android.widget.TextView
 class ConfideImeService : InputMethodService() {
 
     private var micButton: Button? = null
-    private var status: TextView? = null
     @Volatile private var showing = false
 
     private val busListener: (BubbleState) -> Unit = { state -> render(state) }
@@ -55,15 +53,10 @@ class ConfideImeService : InputMethodService() {
         micButton = Button(this).apply {
             text = "Dictate"
             isAllCaps = false
+            textSize = 15f
             setOnClickListener { toggle() }
         }
-        status = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            textSize = 13f
-            setPadding((12 * density).toInt(), 0, (12 * density).toInt(), 0)
-        }
         bar.addView(micButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        bar.addView(status, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         bar.addView(key("Space") { commitRaw(" ") })
         bar.addView(key("Del") { deleteBack() })
         bar.addView(key("Enter") { enter() })
@@ -72,10 +65,24 @@ class ConfideImeService : InputMethodService() {
         return bar
     }
 
+    /** A compact key: Android pads a button to a 48 dp minimum, which crowds the bar. */
     private fun key(label: String, onClick: () -> Unit): Button =
         Button(this).apply {
             text = label
             isAllCaps = false
+            textSize = 13f
+            minimumWidth = 0
+            minWidth = 0
+            setPadding(
+                (10 * resources.displayMetrics.density).toInt(),
+                0,
+                (10 * resources.displayMetrics.density).toInt(),
+                0,
+            )
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
             setOnClickListener { onClick() }
         }
 
@@ -94,13 +101,8 @@ class ConfideImeService : InputMethodService() {
     private fun render(state: BubbleState) {
         micButton?.text = when (state) {
             BubbleState.Idle -> "Dictate"
-            BubbleState.Recording -> "Stop"
-            BubbleState.Busy -> "Working..."
-        }
-        status?.text = when (state) {
-            BubbleState.Idle -> "Tap to dictate"
-            BubbleState.Recording -> "Listening"
-            BubbleState.Busy -> "Transcribing"
+            BubbleState.Recording -> "Stop — listening"
+            BubbleState.Busy -> "Transcribing..."
         }
     }
 
