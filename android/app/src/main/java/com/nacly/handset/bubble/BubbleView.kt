@@ -49,8 +49,9 @@ class BubbleView(
                 invalidate()
                 return
             }
-            // Speech peaks sit well below full scale; x4 lets a normal voice reach the top.
-            val target = (MicLevel.value * 8f).coerceIn(0f, 1f)
+            // Speech peaks sit around 0.1-0.3. A linear gain either saturates or barely
+            // moves, so the square root gives a loud syllable the top and a quiet one half.
+            val target = kotlin.math.sqrt(MicLevel.value.coerceIn(0f, 1f) * 4f).coerceIn(0f, 1f)
             // Fast attack, slow release: a syllable swells the icon at once and the
             // gap between syllables lets it fall back instead of flickering.
             swell = if (target > swell) swell + (target - swell) * 0.6f else swell * 0.88f
@@ -73,6 +74,9 @@ class BubbleView(
 
     private val density = resources.displayMetrics.density
     private val radius = 28f * density
+    // The window is bigger than the disc so the icon can swell to 3.1x without being
+    // clipped. The art is centred, so the disc still sits in the middle of the window.
+    private val windowRadius = radius * 1.65f
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private val body = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -101,7 +105,7 @@ class BubbleView(
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val size = (radius * 2f).toInt()
+        val size = (windowRadius * 2f).toInt()
         setMeasuredDimension(size, size)
     }
 
@@ -114,26 +118,31 @@ class BubbleView(
             BubbleState.Busy -> Color.parseColor("#3F4A4E")
         }
         // The disc breathes with the icon so the icon never spills outside it.
-        canvas.drawCircle(cx, cy, (radius - 2f * density) * (1f + 0.05f * swell), body)
+        canvas.drawCircle(cx, cy, (radius - 2f * density) * (1f + 0.55f * swell), body)
 
         val bitmap = icon
         if (bitmap != null) {
-            // Base 1.30 and up to 1.95 with the voice: the largest icon still fits
-            // inside the 2*radius window, and the pulse is easy to see.
-            val side = radius * 1.30f * (1f + 0.5f * swell)
+            // 1.15x at rest, 3.10x at full voice: the window is 3.3 radii wide, so the
+            // largest icon still fits, and the pulse is unmistakable.
+            val side = radius * (1.15f + 1.95f * swell)
             val dst = RectF(cx - side / 2f, cy - side / 2f, cx + side / 2f, cy + side / 2f)
             canvas.drawBitmap(bitmap, null, dst, iconPaint)
         }
 
         if (state == BubbleState.Recording) {
             stroke.color = Color.WHITE
-            canvas.drawCircle(cx, cy, (radius - 4f * density) * (1f + 0.08f * swell), stroke)
+            canvas.drawCircle(cx, cy, (radius - 4f * density) * (1f + 0.6f * swell), stroke)
         }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                // The window is wider than the disc: ignore the invisible margin so a
+                // tap near the bubble never starts a take.
+                val offX = event.x - width / 2f
+                val offY = event.y - height / 2f
+                if (offX * offX + offY * offY > (radius * 1.15f) * (radius * 1.15f)) return false
                 downX = event.rawX
                 downY = event.rawY
                 lastX = downX

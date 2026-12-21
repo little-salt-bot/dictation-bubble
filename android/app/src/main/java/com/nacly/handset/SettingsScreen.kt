@@ -187,20 +187,20 @@ fun SettingsScreen(
                 RowDivider()
                 PickerRow(
                     label = "Bubble text goes to",
-                    value = when (settings.bubbleInsertMode) {
-                        INSERT_CLIPBOARD -> "Clipboard only"
-                        INSERT_PASTE -> "Paste into field"
-                        else -> "Focused field"
+                    value = if (settings.bubbleInsertMode == INSERT_CLIPBOARD) {
+                        "Clipboard only"
+                    } else {
+                        "Insert at cursor"
                     },
                     options = listOf(
-                        INSERT_ACCESSIBILITY to "Focused field (types only)",
-                        INSERT_PASTE to "Paste into field (replaces clipboard)",
+                        INSERT_ACCESSIBILITY to "Insert at cursor (pastes)",
                         INSERT_CLIPBOARD to "Clipboard only (copies)",
                     ),
                     onSelect = { onChange(settings.copy(bubbleInsertMode = it)) },
-                    hint = "Focused field types the text. If the app hides the field's text, " +
-                        "it pastes at the cursor and the transcript stays on the clipboard. " +
-                        "Android blocks clipboard reads, so the old clip cannot come back.",
+                    hint = "Insert at cursor pastes the text where the cursor is, so it works " +
+                        "mid-sentence and a placeholder can never end up in front of it. " +
+                        "The transcript stays on the clipboard afterwards: Android blocks " +
+                        "clipboard reads, so the old clip cannot be put back.",
                 )
                 RowDivider()
                 SwitchRow(
