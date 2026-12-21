@@ -200,7 +200,9 @@ fun SettingsScreen(
                     hint = "Insert at cursor pastes the text where the cursor is, so it works " +
                         "mid-sentence and a placeholder can never end up in front of it. " +
                         "The transcript stays on the clipboard afterwards: Android blocks " +
-                        "clipboard reads, so the old clip cannot be put back.",
+                        "clipboard reads, so the old clip cannot be put back. While the " +
+                        "Confide keyboard is the one on screen, the text goes straight into " +
+                        "the field instead and the clipboard is not touched.",
                 )
                 RowDivider()
                 SwitchRow(
