@@ -186,6 +186,25 @@ fun SettingsScreen(
                 )
                 RowDivider()
                 PickerRow(
+                    label = "Bounce",
+                    value = when (settings.bubblePulse) {
+                        PULSE_OFF -> "Off"
+                        PULSE_SUBTLE -> "Subtle"
+                        PULSE_NORMAL -> "Normal"
+                        else -> "Big"
+                    },
+                    options = listOf(
+                        PULSE_OFF to "Off (still icon)",
+                        PULSE_SUBTLE to "Subtle",
+                        PULSE_NORMAL to "Normal",
+                        PULSE_BIG to "Big (3x)",
+                    ),
+                    onSelect = { onChange(settings.copy(bubblePulse = it)) },
+                    hint = "How far the icon swells with your voice. Big runs from 1.15x " +
+                        "to 3.10x of the bubble radius.",
+                )
+                RowDivider()
+                PickerRow(
                     label = "Bubble text goes to",
                     value = if (settings.bubbleInsertMode == INSERT_CLIPBOARD) {
                         "Clipboard only"

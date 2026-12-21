@@ -54,6 +54,20 @@ const val TRANSCRIPT_VERBATIM = "verbatim"
 const val INSERT_ACCESSIBILITY = "accessibility"
 const val INSERT_CLIPBOARD = "clipboard"
 
+/** How far the bubble swells with the voice. */
+const val PULSE_OFF = "off"
+const val PULSE_SUBTLE = "subtle"
+const val PULSE_NORMAL = "normal"
+const val PULSE_BIG = "big"
+
+/** Amplitude of the pulse, as a fraction of the designed maximum (1.15x to 3.10x). */
+fun pulseFactor(mode: String): Float = when (mode) {
+    PULSE_OFF -> 0f
+    PULSE_SUBTLE -> 0.35f
+    PULSE_NORMAL -> 0.7f
+    else -> 1f
+}
+
 const val MAX_RULES = 2000
 const val MAX_PATTERN_LENGTH = 256
 
@@ -83,6 +97,7 @@ data class Settings(
     // Accessibility types into the focused field; clipboard leaves the text for Gboard's
     // clipboard chip.
     val bubbleInsertMode: String = INSERT_ACCESSIBILITY,
+    val bubblePulse: String = PULSE_BIG,
     // Where the bubble was left, in screen pixels. -1 means "not placed yet".
     val bubbleX: Int = -1,
     val bubbleY: Int = -1,
@@ -110,6 +125,10 @@ data class Settings(
         threads = threads.coerceIn(1, 8),
         // "paste" from 0.10 and earlier is the same as "accessibility" now: one path.
         bubbleInsertMode = if (bubbleInsertMode == INSERT_CLIPBOARD) INSERT_CLIPBOARD else INSERT_ACCESSIBILITY,
+        bubblePulse = when (bubblePulse) {
+            PULSE_OFF, PULSE_SUBTLE, PULSE_NORMAL -> bubblePulse
+            else -> PULSE_BIG
+        },
         bubbleX = bubbleX.coerceAtLeast(-1),
         bubbleY = bubbleY.coerceAtLeast(-1),
         replacements = replacements
@@ -126,6 +145,7 @@ data class Settings(
         put("bubble_enabled", bubbleEnabled)
         put("bubble_keyboard_only", bubbleKeyboardOnly)
         put("bubble_insert_mode", bubbleInsertMode)
+        put("bubble_pulse", bubblePulse)
         put("bubble_x", bubbleX)
         put("bubble_y", bubbleY)
         put("replacements", JSONArray().apply {
@@ -175,6 +195,7 @@ data class Settings(
                 bubbleEnabled = raw.optBoolean("bubble_enabled", true),
                 bubbleKeyboardOnly = raw.optBoolean("bubble_keyboard_only", true),
                 bubbleInsertMode = raw.optString("bubble_insert_mode", INSERT_ACCESSIBILITY),
+                bubblePulse = raw.optString("bubble_pulse", PULSE_BIG),
                 bubbleX = raw.optInt("bubble_x", -1),
                 bubbleY = raw.optInt("bubble_y", -1),
                 replacements = rules,

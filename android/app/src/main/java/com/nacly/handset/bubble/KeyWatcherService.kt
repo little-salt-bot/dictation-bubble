@@ -12,6 +12,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import com.nacly.handset.Settings
+import com.nacly.handset.pulseFactor
 
 /**
  * Watches for the keyboard window and owns the bubble window.
@@ -140,7 +141,7 @@ class KeyWatcherService : AccessibilityService() {
             Log.i(TAG, "bubble disabled in settings")
             return
         }
-        val view = BubbleView(this) { toggleDictation() }
+        val view = BubbleView(this, pulseFactor(settings.bubblePulse)) { toggleDictation() }
         view.onLongPress = { cancelDictation() }
         view.state = DictationBus.state
         view.contentDescription = "Dictate"

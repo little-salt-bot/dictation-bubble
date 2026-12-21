@@ -27,6 +27,8 @@ import kotlin.math.abs
 @SuppressLint("ClickableViewAccessibility")
 class BubbleView(
     context: Context,
+    /** How far the icon may swell: 0 is off, 1 is the designed maximum. */
+    private val pulse: Float = 1f,
     private val onTap: () -> Unit,
 ) : View(context) {
 
@@ -117,21 +119,22 @@ class BubbleView(
             BubbleState.Recording -> Color.parseColor("#D9534F")
             BubbleState.Busy -> Color.parseColor("#3F4A4E")
         }
+        val amp = pulse * swell
         // The disc breathes with the icon so the icon never spills outside it.
-        canvas.drawCircle(cx, cy, (radius - 2f * density) * (1f + 0.55f * swell), body)
+        canvas.drawCircle(cx, cy, (radius - 2f * density) * (1f + 0.55f * amp), body)
 
         val bitmap = icon
         if (bitmap != null) {
-            // 1.15x at rest, 3.10x at full voice: the window is 3.3 radii wide, so the
-            // largest icon still fits, and the pulse is unmistakable.
-            val side = radius * (1.15f + 1.95f * swell)
+            // 1.15x at rest, 3.10x at full voice with pulse = 1: the window is 3.3
+            // radii wide, so the largest icon still fits.
+            val side = radius * (1.15f + 1.95f * amp)
             val dst = RectF(cx - side / 2f, cy - side / 2f, cx + side / 2f, cy + side / 2f)
             canvas.drawBitmap(bitmap, null, dst, iconPaint)
         }
 
         if (state == BubbleState.Recording) {
             stroke.color = Color.WHITE
-            canvas.drawCircle(cx, cy, (radius - 4f * density) * (1f + 0.6f * swell), stroke)
+            canvas.drawCircle(cx, cy, (radius - 4f * density) * (1f + 0.6f * amp), stroke)
         }
     }
 
