@@ -204,6 +204,15 @@ fun SettingsScreen(
                         "to 3.10x of the bubble radius.",
                 )
                 RowDivider()
+                SwitchRow(
+                    label = "Paste fallback",
+                    hint = "On: when the text cannot be committed by the keyboard, the " +
+                        "bubble pastes it at the cursor and the transcript stays on the " +
+                        "clipboard. Off: the bubble never touches the clipboard.",
+                    checked = settings.pasteFallback,
+                    onChange = { onChange(settings.copy(pasteFallback = it)) },
+                )
+                RowDivider()
                 PickerRow(
                     label = "Bubble text goes to",
                     value = if (settings.bubbleInsertMode == INSERT_CLIPBOARD) {

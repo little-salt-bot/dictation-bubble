@@ -102,6 +102,9 @@ data class Settings(
     // method but draws nothing, so the screen keeps every pixel and commitText still
     // lands at the cursor.
     val imeBar: Boolean = true,
+    // The bubble may paste at the cursor when the keyboard cannot commit. Off: it
+    // never touches the clipboard, so a take that cannot commit goes nowhere.
+    val pasteFallback: Boolean = true,
     // Where the bubble was left, in screen pixels. -1 means "not placed yet".
     val bubbleX: Int = -1,
     val bubbleY: Int = -1,
@@ -151,6 +154,7 @@ data class Settings(
         put("bubble_insert_mode", bubbleInsertMode)
         put("bubble_pulse", bubblePulse)
         put("ime_bar", imeBar)
+        put("paste_fallback", pasteFallback)
         put("bubble_x", bubbleX)
         put("bubble_y", bubbleY)
         put("replacements", JSONArray().apply {
@@ -202,6 +206,7 @@ data class Settings(
                 bubbleInsertMode = raw.optString("bubble_insert_mode", INSERT_ACCESSIBILITY),
                 bubblePulse = raw.optString("bubble_pulse", PULSE_BIG),
                 imeBar = raw.optBoolean("ime_bar", true),
+                pasteFallback = raw.optBoolean("paste_fallback", true),
                 bubbleX = raw.optInt("bubble_x", -1),
                 bubbleY = raw.optInt("bubble_y", -1),
                 replacements = rules,

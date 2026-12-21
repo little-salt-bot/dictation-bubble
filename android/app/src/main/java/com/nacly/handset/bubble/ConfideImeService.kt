@@ -189,5 +189,13 @@ class ConfideImeService : InputMethodService() {
 
         /** The keyboard that is on screen right now, or null. */
         val active: ConfideImeService? get() = instance?.takeIf { it.showing }
+
+        /** Why [active] is null, for the delivery log. */
+        val whyInactive: String
+            get() = when {
+                instance == null -> "no instance"
+                !instance!!.showing -> "instance, view not showing"
+                else -> "active"
+            }
     }
 }

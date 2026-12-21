@@ -162,8 +162,10 @@ class KeyWatcherService : AccessibilityService() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            // Back where it was left last time, or the default spot on first run.
-            x = if (settings.bubbleX >= 0) settings.bubbleX else (12 * density).toInt()
+            // Saved as the disc's left edge, so the invisible window border never
+            // pushes the saved value negative.
+            val margin = view.windowMargin.toInt()
+            x = if (settings.bubbleX >= 0) settings.bubbleX - margin else (12 * density).toInt()
             y = if (settings.bubbleY >= 0) {
                 settings.bubbleY
             } else {
@@ -205,7 +207,10 @@ class KeyWatcherService : AccessibilityService() {
             screenWidth - view.width + margin
         }
         clampToScreen(lp, view, wm)
-        val settings = Settings.load(this).copy(bubbleX = lp.x, bubbleY = lp.y)
+        val settings = Settings.load(this).copy(
+            bubbleX = lp.x + margin,
+            bubbleY = lp.y + margin,
+        )
         Settings.save(this, settings)
         Log.i(TAG, "bubble placed at ${lp.x},${lp.y}")
     }
