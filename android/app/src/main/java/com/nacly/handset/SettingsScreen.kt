@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -218,20 +219,64 @@ fun SettingsScreen(
                         android.Manifest.permission.WRITE_SECURE_SETTINGS,
                     ) == android.content.pm.PackageManager.PERMISSION_GRANTED
                 }
-                SwitchRow(
-                    label = "Switch keyboard for a take",
-                    hint = when {
-                        !canSwitchKeyboard ->
-                            "Needs one adb command: adb shell pm grant " +
-                                "com.nacly.dctbubble android.permission.WRITE_SECURE_SETTINGS"
-                        else ->
-                            "On: the keyboard flips to the invisible Confide keyboard for " +
-                                "the take and back, so the text commits at the cursor with " +
-                                "no clipboard, whatever keyboard you type with."
-                    },
-                    checked = settings.autoSwitchIme && canSwitchKeyboard,
-                    onChange = { onChange(settings.copy(autoSwitchIme = it)) },
-                )
+                var showGrant by remember { mutableStateOf(false) }
+                if (canSwitchKeyboard) {
+                    SwitchRow(
+                        label = "Switch keyboard for a take",
+                        hint = "On: the keyboard flips to the invisible Confide keyboard " +
+                            "for the take and back, so the text commits at the cursor " +
+                            "with no clipboard, whatever keyboard you type with.",
+                        checked = settings.autoSwitchIme,
+                        onChange = { onChange(settings.copy(autoSwitchIme = it)) },
+                    )
+                } else {
+                    NavigationRow(
+                        label = "Switch keyboard for a take",
+                        value = "Needs the secure-settings grant — tap for the steps",
+                        onClick = { showGrant = true },
+                    )
+                }
+                if (showGrant) {
+                    val grantCommand =
+                        "adb shell pm grant com.nacly.dctbubble " +
+                            "android.permission.WRITE_SECURE_SETTINGS"
+                    AlertDialog(
+                        onDismissRequest = { showGrant = false },
+                        title = { Text("Grant keyboard switching") },
+                        text = {
+                            Text(
+                                "1. Settings > System > Developer options > " +
+                                    "Wireless debugging.\n" +
+                                    "2. Pair device with pairing code, and keep the code.\n" +
+                                    "3. On a computer on the same Wi-Fi, with the phone's " +
+                                    "IP and ports from that screen:\n" +
+                                    "   adb pair IP:PAIR_PORT\n" +
+                                    "   adb connect IP:DEBUG_PORT\n" +
+                                    "   $grantCommand\n\n" +
+                                    "No computer? Install LADB, connect it to wireless " +
+                                    "debugging, and run the same pm grant line there."
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                val clip = bubbleContext.getSystemService(
+                                    android.content.ClipboardManager::class.java,
+                                )
+                                clip?.setPrimaryClip(
+                                    android.content.ClipData.newPlainText("Confide", grantCommand),
+                                )
+                                showGrant = false
+                            }) { Text("Copy command") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = {
+                                bubbleContext.startActivity(
+                                    Intent(AndroidSettings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
+                                )
+                            }) { Text("Developer options") }
+                        },
+                    )
+                }
                 RowDivider()
                 PickerRow(
                     label = "Bubble text goes to",
