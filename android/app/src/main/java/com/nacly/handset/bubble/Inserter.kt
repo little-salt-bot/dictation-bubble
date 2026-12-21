@@ -4,9 +4,12 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
 import com.nacly.handset.INSERT_CLIPBOARD
+import com.nacly.handset.INSERT_PASTE
 
 /**
  * Puts finished text into the field that has focus, or on the clipboard. Never both.
@@ -27,7 +30,7 @@ object Inserter {
     private const val TAG = "Inserter"
     private const val PROBE_INDEX = 1_000_000
 
-    /** @return "field" or "clipboard", or "none" when there was nowhere to type. */
+    /** @return "field", "paste" or "clipboard", or "none" when there was nowhere to type. */
     fun insert(text: String, service: KeyWatcherService, context: Context, mode: String): String {
         if (text.isEmpty()) return "none"
         if (mode == INSERT_CLIPBOARD) {
@@ -42,6 +45,10 @@ object Inserter {
             Log.i(TAG, "no editable field in focus")
             return "none"
         }
+        if (mode == INSERT_PASTE && pasteAtCursor(node, context, text)) {
+            Log.i(TAG, "pasted at cursor")
+            return "paste"
+        }
         val existing = existingText(node)
         val combined = if (existing.isEmpty()) text else appendTo(existing, text)
         if (setText(node, combined)) {
@@ -50,6 +57,35 @@ object Inserter {
         }
         Log.i(TAG, "field refused ACTION_SET_TEXT")
         return "none"
+    }
+
+    /**
+     * Sets the clipboard to the transcript and runs ACTION_PASTE, which inserts at the
+     * cursor and does not care what the field already holds.
+     *
+     * The previous clip comes back when this app may read it. On stock Android 10+ a
+     * background service may not: only the focused app or the default keyboard can read
+     * the clipboard, so the transcript stays on it.
+     */
+    private fun pasteAtCursor(node: AccessibilityNodeInfo, context: Context, text: String): Boolean {
+        val manager = context.getSystemService(ClipboardManager::class.java) ?: return false
+        val previous = runCatching { manager.primaryClip }.getOrNull()
+        if (previous == null) Log.i(TAG, "cannot read the clipboard, so it cannot be restored")
+        runCatching { manager.setPrimaryClip(ClipData.newPlainText("Confide", text)) }
+            .onFailure { return false }
+        val ok = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+        if (!ok) {
+            if (previous != null) runCatching { manager.setPrimaryClip(previous) }
+            return false
+        }
+        if (previous != null) {
+            // Long enough for the app to read the clipboard on its own thread.
+            Handler(Looper.getMainLooper()).postDelayed(
+                { runCatching { manager.setPrimaryClip(previous) } },
+                800,
+            )
+        }
+        return true
     }
 
     /** The field's real text, empty when the box is empty or shows its hint. */

@@ -53,6 +53,8 @@ const val TRANSCRIPT_VERBATIM = "verbatim"
 /** How the bubble puts its text into the field. */
 const val INSERT_ACCESSIBILITY = "accessibility"
 const val INSERT_CLIPBOARD = "clipboard"
+/** Paste action: inserts at the cursor, but the clipboard ends up holding the transcript. */
+const val INSERT_PASTE = "paste"
 
 const val MAX_RULES = 2000
 const val MAX_PATTERN_LENGTH = 256
@@ -108,7 +110,11 @@ data class Settings(
         language = if (LANGUAGES.containsKey(language)) language else "en",
         transcriptMode = if (transcriptMode == TRANSCRIPT_VERBATIM) TRANSCRIPT_VERBATIM else TRANSCRIPT_CLEAN,
         threads = threads.coerceIn(1, 8),
-        bubbleInsertMode = if (bubbleInsertMode == INSERT_CLIPBOARD) INSERT_CLIPBOARD else INSERT_ACCESSIBILITY,
+        bubbleInsertMode = when (bubbleInsertMode) {
+            INSERT_CLIPBOARD -> INSERT_CLIPBOARD
+            INSERT_PASTE -> INSERT_PASTE
+            else -> INSERT_ACCESSIBILITY
+        },
         bubbleX = bubbleX.coerceAtLeast(-1),
         bubbleY = bubbleY.coerceAtLeast(-1),
         replacements = replacements
