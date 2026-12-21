@@ -76,9 +76,15 @@ class BubbleView(
 
     private val density = resources.displayMetrics.density
     private val radius = 28f * density
-    // The window is bigger than the disc so the icon can swell to 3.1x without being
-    // clipped. The art is centred, so the disc still sits in the middle of the window.
-    private val windowRadius = radius * 1.65f
+    // The window fits the largest icon this pulse level can draw, so a small pulse
+    // leaves almost no invisible border and the bubble hugs the screen edge.
+    private val windowRadius = maxOf(
+        radius,
+        radius * (BASE + RISE * pulse) / 2f + 2f * density,
+    )
+
+    /** Invisible border between the disc and the window edge. */
+    val windowMargin: Float get() = windowRadius - radius
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private val body = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -106,6 +112,13 @@ class BubbleView(
         }
     }
 
+    companion object {
+        /** The icon at rest, as a multiple of the disc radius (36.4 dp on a 28 dp disc). */
+        private const val BASE = 1.30f
+        /** How much further the icon grows at pulse = 1. */
+        private const val RISE = 1.95f
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val size = (windowRadius * 2f).toInt()
         setMeasuredDimension(size, size)
@@ -125,9 +138,7 @@ class BubbleView(
 
         val bitmap = icon
         if (bitmap != null) {
-            // 1.15x at rest, 3.10x at full voice with pulse = 1: the window is 3.3
-            // radii wide, so the largest icon still fits.
-            val side = radius * (1.15f + 1.95f * amp)
+            val side = radius * (BASE + RISE * amp)
             val dst = RectF(cx - side / 2f, cy - side / 2f, cx + side / 2f, cy + side / 2f)
             canvas.drawBitmap(bitmap, null, dst, iconPaint)
         }

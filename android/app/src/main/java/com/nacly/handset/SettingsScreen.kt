@@ -267,8 +267,13 @@ fun SettingsScreen(
                 RowDivider()
                 SwitchRow(
                     label = "Keyboard bar",
-                    hint = "Off: the Confide keyboard draws nothing. The screen keeps its " +
-                        "height, and the bubble or the tile still puts text at the cursor.",
+                    hint = if (settings.imeBar) {
+                        "On: the Confide keyboard draws its bar. Text still lands at the " +
+                            "cursor with no clipboard."
+                    } else {
+                        "Off: the Confide keyboard draws nothing. The screen keeps its " +
+                            "height, and the bubble or the tile still puts text at the cursor."
+                    },
                     checked = settings.imeBar,
                     onChange = { onChange(settings.copy(imeBar = it)) },
                 )

@@ -28,6 +28,8 @@ import android.widget.LinearLayout
 class ConfideImeService : InputMethodService() {
 
     private var micButton: Button? = null
+    /** Which view is built: true is the bar, false is the zero-height view. */
+    private var barShown: Boolean? = null
     @Volatile private var showing = false
 
     private val busListener: (BubbleState) -> Unit = { state -> render(state) }
@@ -46,10 +48,18 @@ class ConfideImeService : InputMethodService() {
     }
 
     override fun onCreateInputView(): View {
-        if (!Settings.load(this).imeBar) {
+        val show = Settings.load(this).imeBar
+        barShown = show
+        return buildView(show)
+    }
+
+    /** The bar, or a zero-height view when the bar is off. */
+    private fun buildView(show: Boolean): View {
+        if (!show) {
             // Nothing drawn: this keyboard is still the current input method, so
             // commitText still lands at the cursor, but the screen keeps its height.
             Log.i(TAG, "input view hidden, bar off")
+            micButton = null
             return View(this).apply {
                 layoutParams = ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -59,6 +69,7 @@ class ConfideImeService : InputMethodService() {
                 setPadding(0, 0, 0, 0)
             }
         }
+        Log.i(TAG, "input view shown, bar on")
         val density = resources.displayMetrics.density
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -106,6 +117,13 @@ class ConfideImeService : InputMethodService() {
         super.onStartInputView(info, restarting)
         instance = this
         showing = true
+        // The bar switch can flip while this keyboard is cached: the view is built
+        // once, so rebuild it when it no longer matches the setting.
+        val show = Settings.load(this).imeBar
+        if (barShown != show) {
+            barShown = show
+            setInputView(buildView(show))
+        }
         render(DictationBus.state)
     }
 

@@ -24,8 +24,14 @@ import com.nacly.handset.pulseFactor
 class KeyWatcherService : AccessibilityService() {
 
     private val handler = Handler(Looper.getMainLooper())
-    private val busListener: (BubbleState) -> Unit = { state -> bubble?.state = state }
+    private val busListener: (BubbleState) -> Unit = { state ->
+        bubble?.state = state
+        fitForPulse(state)
+    }
     private var bubble: BubbleView? = null
+    private var bubbleLp: WindowManager.LayoutParams? = null
+    /** Where the bubble sat before a take slid it in, so it can go back. */
+    private var pulseFrom: Pair<Int, Int>? = null
     private var keyboardVisible = false
     private var pending: Runnable? = null
     // Set by Settings > Test bubble: the bubble is on screen with no keyboard behind
@@ -177,6 +183,7 @@ class KeyWatcherService : AccessibilityService() {
             return
         }
         bubble = view
+        bubbleLp = lp
         // A saved spot from another orientation or a smaller screen can be off-screen.
         view.post { clampToScreen(lp, view, wm) }
         Log.i(TAG, "bubble added at ${lp.x},${lp.y}")
@@ -189,7 +196,14 @@ class KeyWatcherService : AccessibilityService() {
         wm: WindowManager,
     ) {
         val screenWidth = resources.displayMetrics.widthPixels
-        lp.x = if (lp.x + view.width / 2 < screenWidth / 2) 0 else screenWidth - view.width
+        // Snap the disc, not the window: the window carries an invisible border that
+        // grows with the pulse level.
+        val margin = view.windowMargin.toInt()
+        lp.x = if (lp.x + view.width / 2 < screenWidth / 2) {
+            -margin
+        } else {
+            screenWidth - view.width + margin
+        }
         clampToScreen(lp, view, wm)
         val settings = Settings.load(this).copy(bubbleX = lp.x, bubbleY = lp.y)
         Settings.save(this, settings)
@@ -202,16 +216,45 @@ class KeyWatcherService : AccessibilityService() {
         wm: WindowManager,
     ) {
         val metrics = resources.displayMetrics
-        val size = if (view.width > 0) view.width else (56 * metrics.density).toInt()
-        val height = if (view.height > 0) view.height else size
-        val maxX = (metrics.widthPixels - size).coerceAtLeast(0)
-        val maxY = (metrics.heightPixels - height).coerceAtLeast(0)
-        val x = lp.x.coerceIn(0, maxX)
-        val y = lp.y.coerceIn(0, maxY)
+        val margin = view.windowMargin.toInt()
+        // Measure the disc: the window may hang off the edge by its invisible border.
+        val disc = if (view.width > 0) view.width - 2 * margin else (56 * metrics.density).toInt()
+        val maxX = (metrics.widthPixels - disc - margin).coerceAtLeast(-margin)
+        val maxY = (metrics.heightPixels - disc - margin).coerceAtLeast(-margin)
+        val x = lp.x.coerceIn(-margin, maxX)
+        val y = lp.y.coerceIn(-margin, maxY)
         if (x != lp.x || y != lp.y) {
             lp.x = x
             lp.y = y
             runCatching { wm.updateViewLayout(view, lp) }
+        }
+    }
+
+    /**
+     * The pulse needs room. While recording, slid the whole window on screen so the
+     * growing icon is not clipped by the edge; put it back at rest.
+     */
+    private fun fitForPulse(state: BubbleState) {
+        val view = bubble ?: return
+        val lp = bubbleLp ?: return
+        val wm = getSystemService(WindowManager::class.java)
+        if (state == BubbleState.Recording) {
+            val metrics = resources.displayMetrics
+            val x = lp.x.coerceIn(0, (metrics.widthPixels - view.width).coerceAtLeast(0))
+            val y = lp.y.coerceIn(0, (metrics.heightPixels - view.height).coerceAtLeast(0))
+            if (x != lp.x || y != lp.y) {
+                pulseFrom = lp.x to lp.y
+                lp.x = x
+                lp.y = y
+                runCatching { wm.updateViewLayout(view, lp) }
+            }
+        } else {
+            pulseFrom?.let { (x, y) ->
+                pulseFrom = null
+                lp.x = x
+                lp.y = y
+                runCatching { wm.updateViewLayout(view, lp) }
+            }
         }
     }
 
@@ -220,6 +263,8 @@ class KeyWatcherService : AccessibilityService() {
         manual = false
         val view = bubble ?: return
         bubble = null
+        bubbleLp = null
+        pulseFrom = null
         runCatching { getSystemService(WindowManager::class.java).removeViewImmediate(view) }
         Log.i(TAG, "bubble removed")
     }
