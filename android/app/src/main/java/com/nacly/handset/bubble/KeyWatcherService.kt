@@ -303,7 +303,8 @@ class KeyWatcherService : AccessibilityService() {
         }.onFailure { Log.e(TAG, "cancel refused: ${it.message}") }
     }
 
-    fun insert(text: String, mode: String): String = Inserter.insert(text, this, this, mode)
+    fun insert(text: String, mode: String, clearAfterPaste: Boolean): String =
+        Inserter.insert(text, this, this, mode, clearAfterPaste)
 
     companion object {
         private const val TAG = "KeyWatcherService"

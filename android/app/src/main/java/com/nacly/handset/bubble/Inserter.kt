@@ -3,6 +3,7 @@ package com.nacly.handset.bubble
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -28,7 +29,13 @@ object Inserter {
     private const val TAG = "Inserter"
 
     /** @return "field", "clipboard" or "none" when there was nowhere to type. */
-    fun insert(text: String, service: KeyWatcherService, context: Context, mode: String): String {
+    fun insert(
+        text: String,
+        service: KeyWatcherService,
+        context: Context,
+        mode: String,
+        clearAfterPaste: Boolean = false,
+    ): String {
         if (text.isEmpty()) return "none"
         if (mode == INSERT_CLIPBOARD) {
             copyToClipboard(context, text)
@@ -42,8 +49,8 @@ object Inserter {
             Log.i(TAG, "no editable field in focus")
             return "none"
         }
-        if (pasteAtCursor(node, context, text)) {
-            Log.i(TAG, "pasted at the cursor")
+        if (pasteAtCursor(node, context, text, clearAfterPaste)) {
+            Log.i(TAG, "pasted at the cursor${if (clearAfterPaste) ", clipboard clears after" else ""}")
             return "field"
         }
         // The field refused the paste action. Copy so the take is not lost.
@@ -56,7 +63,12 @@ object Inserter {
      * Sets the clipboard to the transcript and runs ACTION_PASTE, which inserts at the
      * cursor and does not care what the field already holds.
      */
-    private fun pasteAtCursor(node: AccessibilityNodeInfo, context: Context, text: String): Boolean {
+    private fun pasteAtCursor(
+        node: AccessibilityNodeInfo,
+        context: Context,
+        text: String,
+        clearAfterPaste: Boolean,
+    ): Boolean {
         val manager = context.getSystemService(ClipboardManager::class.java) ?: return false
         // Android 10+ denies clipboard reads to a service with no focus, so this is
         // normally null. The transcript then stays on the clipboard after the paste.
@@ -64,14 +76,28 @@ object Inserter {
         runCatching { manager.setPrimaryClip(ClipData.newPlainText("Confide", text)) }
             .onFailure { return false }
         val ok = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
-        if (ok && previous != null) {
+        if (ok) {
             // Long enough for the app to read the clipboard on its own thread.
-            Handler(Looper.getMainLooper()).postDelayed(
-                { runCatching { manager.setPrimaryClip(previous) } },
-                800,
-            )
+            Handler(Looper.getMainLooper()).postDelayed({
+                if (clearAfterPaste) {
+                    runCatching { clear(manager) }
+                        .onSuccess { Log.i(TAG, "clipboard cleared after paste") }
+                        .onFailure { Log.e(TAG, "clipboard clear failed: ${it.message}") }
+                } else if (previous != null) {
+                    runCatching { manager.setPrimaryClip(previous) }
+                }
+            }, 800)
         }
         return ok
+    }
+
+    /** Empties the clipboard. Android 13+ has a real call for it; older releases get an empty clip. */
+    private fun clear(manager: ClipboardManager) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            manager.clearPrimaryClip()
+        } else {
+            manager.setPrimaryClip(ClipData.newPlainText("", ""))
+        }
     }
 
     fun copyToClipboard(context: Context, text: String) {

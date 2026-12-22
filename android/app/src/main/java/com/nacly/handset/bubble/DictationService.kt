@@ -242,7 +242,11 @@ class DictationService : Service() {
                 Log.i(TAG, "paste fallback is off, take goes nowhere: $failure")
                 "blocked"
             }
-            accessibility != null -> accessibility.insert(text, settings.bubbleInsertMode)
+            accessibility != null -> accessibility.insert(
+                text,
+                settings.bubbleInsertMode,
+                settings.clearClipboardAfterPaste,
+            )
             else -> {
                 Inserter.copyToClipboard(this, text)
                 "clipboard"

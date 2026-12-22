@@ -214,6 +214,18 @@ fun SettingsScreen(
                     onChange = { onChange(settings.copy(pasteFallback = it)) },
                 )
                 RowDivider()
+                if (settings.bubbleInsertMode != INSERT_CLIPBOARD) {
+                    SwitchRow(
+                        label = "Clear clipboard after paste",
+                        hint = "On: 0.8 s after the bubble pastes, the clipboard is emptied " +
+                            "so the transcript is not left behind for the next paste. Off: " +
+                            "the transcript stays on the clipboard. Does not affect the " +
+                            "Confide keyboard, which never uses the clipboard.",
+                        checked = settings.clearClipboardAfterPaste,
+                        onChange = { onChange(settings.copy(clearClipboardAfterPaste = it)) },
+                    )
+                    RowDivider()
+                }
                 val canSwitchKeyboard = remember(bubbleContext) {
                     bubbleContext.checkSelfPermission(
                         android.Manifest.permission.WRITE_SECURE_SETTINGS,
@@ -292,8 +304,9 @@ fun SettingsScreen(
                     onSelect = { onChange(settings.copy(bubbleInsertMode = it)) },
                     hint = "Insert at cursor pastes the text where the cursor is, so it works " +
                         "mid-sentence and a placeholder can never end up in front of it. " +
-                        "The transcript stays on the clipboard afterwards: Android blocks " +
-                        "clipboard reads, so the old clip cannot be put back. While the " +
+                        "The transcript stays on the clipboard afterwards unless Clear " +
+                        "clipboard after paste is on: Android blocks clipboard reads, so " +
+                        "the old clip cannot be put back. While the " +
                         "Confide keyboard is the one on screen, the text goes straight into " +
                         "the field instead and the clipboard is not touched.",
                 )
