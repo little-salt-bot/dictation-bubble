@@ -83,8 +83,14 @@ class BubbleView(
         radius * (BASE + RISE * pulse) / 2f + 2f * density,
     )
 
-    /** Invisible border between the drawn disc and the window edge. */
-    val windowMargin: Float get() = windowRadius - (radius - 2f * density)
+    // bubble_icon.png is 256 px and the visible circle spans 24..207, so the glyph
+    // fills 184/256 of the bitmap. Snap measures that visible circle, not the dark
+    // plate behind it, so the bubble sits on the screen edge.
+    private val restSide get() = radius * BASE
+    private val glyphHalf get() = restSide * (184f / 256f) / 2f
+
+    /** Invisible border between the visible bubble and the window edge. */
+    val windowMargin: Float get() = windowRadius - glyphHalf
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private val body = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
