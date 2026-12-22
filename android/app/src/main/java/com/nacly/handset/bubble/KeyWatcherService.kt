@@ -130,6 +130,11 @@ class KeyWatcherService : AccessibilityService() {
         }
     }
 
+    /** Re-evaluates the bubble after a take, when the old keyboard comes back. */
+    fun refreshBubble() {
+        if (keyboardVisible) showBubble() else hideBubble()
+    }
+
     /** Settings > Test bubble: draw it now for 8 seconds, then remove it. */
     fun showBubbleNow() {
         showBubble()
@@ -142,6 +147,11 @@ class KeyWatcherService : AccessibilityService() {
 
     private fun showBubble() {
         if (bubble != null) return
+        // The take panel already fills the keyboard space for this take.
+        if (ConfideImeService.transient) {
+            Log.i(TAG, "bubble skipped: take panel is up")
+            return
+        }
         val settings = Settings.load(this)
         if (!settings.bubbleEnabled) {
             Log.i(TAG, "bubble disabled in settings")
@@ -263,7 +273,7 @@ class KeyWatcherService : AccessibilityService() {
         }
     }
 
-    private fun hideBubble() {
+    fun hideBubble() {
         handler.removeCallbacks(manualHide)
         manual = false
         val view = bubble ?: return

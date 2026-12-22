@@ -28,9 +28,10 @@ import android.widget.LinearLayout
 class ConfideImeService : InputMethodService() {
 
     private var micButton: Button? = null
+    private var takePanel: TakePanel? = null
     @Volatile private var captured: android.view.inputmethod.InputConnection? = null
-    /** Which view is built: true is the bar, false is the zero-height view. */
-    private var barShown: Boolean? = null
+    /** Which view is built: "bar", "take" or "zero". */
+    private var modeShown: String? = null
     @Volatile private var showing = false
 
     private val busListener: (BubbleState) -> Unit = { state -> render(state) }
@@ -49,17 +50,33 @@ class ConfideImeService : InputMethodService() {
     }
 
     override fun onCreateInputView(): View {
-        val show = wantsBar()
-        barShown = show
-        return buildView(show)
+        val mode = currentMode()
+        modeShown = mode
+        return buildView(mode)
     }
 
-    /** The bar is on and this is not a keyboard switched in for one take. */
-    private fun wantsBar(): Boolean = Settings.load(this).imeBar && !transient
+    /**
+     * "take" while this keyboard is switched in for one take, "bar" when it is the
+     * user's own keyboard with the bar on, "zero" when the bar is off.
+     */
+    private fun currentMode(): String = when {
+        transient -> "take"
+        Settings.load(this).imeBar -> "bar"
+        else -> "zero"
+    }
 
-    /** The bar, or a zero-height view when the bar is off. */
-    private fun buildView(show: Boolean): View {
-        if (!show) {
+    /** The take panel, the bar, or a zero-height view. */
+    private fun buildView(mode: String): View {
+        if (mode == "take") {
+            Log.i(TAG, "input view is the take panel")
+            micButton = null
+            val panel = TakePanel(this, onStop = { toggle() }, onCancel = { cancelTake() })
+            panel.state = DictationBus.state
+            takePanel = panel
+            return panel
+        }
+        takePanel = null
+        if (mode == "zero") {
             // Nothing drawn: this keyboard is still the current input method, so
             // commitText still lands at the cursor, but the screen keeps its height.
             Log.i(TAG, "input view hidden, bar off")
@@ -122,11 +139,11 @@ class ConfideImeService : InputMethodService() {
         instance = this
         showing = true
         // The bar switch can flip while this keyboard is cached: the view is built
-        // once, so rebuild it when it no longer matches the setting.
-        val show = wantsBar()
-        if (barShown != show) {
-            barShown = show
-            setInputView(buildView(show))
+        // once, so rebuild it when the mode no longer matches.
+        val mode = currentMode()
+        if (modeShown != mode) {
+            modeShown = mode
+            setInputView(buildView(mode))
         }
         render(DictationBus.state)
     }
@@ -138,10 +155,19 @@ class ConfideImeService : InputMethodService() {
     }
 
     private fun render(state: BubbleState) {
+        takePanel?.state = state
         micButton?.text = when (state) {
             BubbleState.Idle -> "Dictate"
             BubbleState.Recording -> "Stop — listening"
             BubbleState.Busy -> "Transcribing..."
+        }
+    }
+
+    /** Back arrow on the take panel: drop the take, put the old keyboard back. */
+    private fun cancelTake() {
+        val intent = Intent(this, DictationService::class.java).setAction(DictationService.ACTION_CANCEL)
+        runCatching { startService(intent) }.onFailure {
+            Log.e(TAG, "cancel refused: ${it.message}")
         }
     }
 

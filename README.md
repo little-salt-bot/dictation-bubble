@@ -22,6 +22,9 @@ call is the one-time model download.
     keyboard for the take and back, so commitText works with Gboard too. Needs
     WRITE_SECURE_SETTINGS: adb shell pm grant com.nacly.dctbubble \
     android.permission.WRITE_SECURE_SETTINGS
+    During such a take the keyboard space holds the take panel: a large icon that
+    bounces with the voice, a tap on it to finish, and a back arrow top left to
+    drop the take.
   - `bubble/DictationService.kt` — microphone foreground service. Owns one
     `AudioCapture` and one `Transcriber` for every take.
   - `bubble/DictationTileService.kt` — Quick Settings tile "Confide".

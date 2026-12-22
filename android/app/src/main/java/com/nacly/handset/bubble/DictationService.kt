@@ -188,6 +188,8 @@ class DictationService : Service() {
                 CONFIDE_IME,
             )
             switchedFrom = current
+            // The take panel replaces the bubble for this take.
+            KeyWatcherService.instance?.hideBubble()
             Log.i(TAG, "keyboard switched to Confide from $current")
         }.onFailure {
             ConfideImeService.transient = false
@@ -311,6 +313,11 @@ class DictationService : Service() {
 
     private fun finish() {
         restoreKeyboard()
+        // The bubble was hidden for the take panel. The keyboard change may not look
+        // like a change to the window watcher, so ask for the bubble back.
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            KeyWatcherService.instance?.refreshBubble()
+        }, 400)
         DictationBus.set(BubbleState.Idle)
         DictationTileService.refresh(this)
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
