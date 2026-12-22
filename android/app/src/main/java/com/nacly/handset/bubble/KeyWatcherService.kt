@@ -24,14 +24,9 @@ import com.nacly.handset.pulseFactor
 class KeyWatcherService : AccessibilityService() {
 
     private val handler = Handler(Looper.getMainLooper())
-    private val busListener: (BubbleState) -> Unit = { state ->
-        bubble?.state = state
-        fitForPulse(state)
-    }
+    private val busListener: (BubbleState) -> Unit = { state -> bubble?.state = state }
     private var bubble: BubbleView? = null
     private var bubbleLp: WindowManager.LayoutParams? = null
-    /** Where the bubble sat before a take slid it in, so it can go back. */
-    private var pulseFrom: Pair<Int, Int>? = null
     private var keyboardVisible = false
     private var pending: Runnable? = null
     // Set by Settings > Test bubble: the bubble is on screen with no keyboard behind
@@ -177,7 +172,7 @@ class KeyWatcherService : AccessibilityService() {
             val margin = view.windowMargin.toInt()
             x = if (settings.bubbleX >= 0) settings.bubbleX - margin else (12 * density).toInt()
             y = if (settings.bubbleY >= 0) {
-                settings.bubbleY
+                settings.bubbleY - margin
             } else {
                 (resources.displayMetrics.heightPixels * 0.30f).toInt()
             }
@@ -245,41 +240,12 @@ class KeyWatcherService : AccessibilityService() {
         }
     }
 
-    /**
-     * The pulse needs room. While recording, slid the whole window on screen so the
-     * growing icon is not clipped by the edge; put it back at rest.
-     */
-    private fun fitForPulse(state: BubbleState) {
-        val view = bubble ?: return
-        val lp = bubbleLp ?: return
-        val wm = getSystemService(WindowManager::class.java)
-        if (state == BubbleState.Recording) {
-            val metrics = resources.displayMetrics
-            val x = lp.x.coerceIn(0, (metrics.widthPixels - view.width).coerceAtLeast(0))
-            val y = lp.y.coerceIn(0, (metrics.heightPixels - view.height).coerceAtLeast(0))
-            if (x != lp.x || y != lp.y) {
-                pulseFrom = lp.x to lp.y
-                lp.x = x
-                lp.y = y
-                runCatching { wm.updateViewLayout(view, lp) }
-            }
-        } else {
-            pulseFrom?.let { (x, y) ->
-                pulseFrom = null
-                lp.x = x
-                lp.y = y
-                runCatching { wm.updateViewLayout(view, lp) }
-            }
-        }
-    }
-
     fun hideBubble() {
         handler.removeCallbacks(manualHide)
         manual = false
         val view = bubble ?: return
         bubble = null
         bubbleLp = null
-        pulseFrom = null
         runCatching { getSystemService(WindowManager::class.java).removeViewImmediate(view) }
         Log.i(TAG, "bubble removed")
     }

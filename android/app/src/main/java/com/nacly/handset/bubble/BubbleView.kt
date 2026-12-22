@@ -83,8 +83,8 @@ class BubbleView(
         radius * (BASE + RISE * pulse) / 2f + 2f * density,
     )
 
-    /** Invisible border between the disc and the window edge. */
-    val windowMargin: Float get() = windowRadius - radius
+    /** Invisible border between the drawn disc and the window edge. */
+    val windowMargin: Float get() = windowRadius - (radius - 2f * density)
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private val body = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
