@@ -24,7 +24,8 @@ call is the one-time model download.
     android.permission.WRITE_SECURE_SETTINGS
     During such a take the keyboard space holds the take panel: a large icon that
     bounces with the voice, a tap on it to finish, and a back arrow top left to
-    drop the take.
+    drop the take. The icon rests at bubble size (56 dp) and jumps to the panel
+    maximum on a loud syllable.
   - `bubble/DictationService.kt` — microphone foreground service. Owns one
     `AudioCapture` and one `Transcriber` for every take.
   - `bubble/DictationTileService.kt` — Quick Settings tile "Confide".

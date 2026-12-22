@@ -107,14 +107,16 @@ class TakePanel(
         super.onDraw(canvas)
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), background)
 
-        // The bouncing icon, centred in the panel.
+        // The bouncing icon, centred in the panel. Quiet speech sits at bubble
+        // size; a loud syllable jumps to the max side.
         val amp = swell
         val centerX = width / 2f
         val centerY = height * 0.48f
-        val base = minOf(width, height) * 0.62f
+        val rest = BUBBLE_DP * density
+        val maxSide = minOf(width, height) * 0.62f * 1.30f
         val bitmap = icon
         if (bitmap != null) {
-            val side = base * (1f + 0.30f * amp)
+            val side = rest + (maxSide - rest) * amp
             val dst = RectF(
                 centerX - side / 2f,
                 centerY - side / 2f,
@@ -185,5 +187,7 @@ class TakePanel(
     companion object {
         /** A normal keyboard's share of the screen height. */
         private const val KEYBOARD_FRACTION = 0.33f
+        /** The floating bubble's disc, so a quiet take rests at bubble size. */
+        private const val BUBBLE_DP = 56f
     }
 }
