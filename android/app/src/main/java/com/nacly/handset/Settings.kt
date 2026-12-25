@@ -98,6 +98,8 @@ data class Settings(
     // clipboard chip.
     val bubbleInsertMode: String = INSERT_ACCESSIBILITY,
     val bubblePulse: String = PULSE_BIG,
+    // Bubble scale: 1 is the designed 28 dp radius. 0.5 is tiny, 2.0 is huge.
+    val bubbleSize: Float = 1f,
     // The Confide keyboard draws its bar. Off: the keyboard stays the current input
     // method but draws nothing, so the screen keeps every pixel and commitText still
     // lands at the cursor.
@@ -142,6 +144,7 @@ data class Settings(
             PULSE_OFF, PULSE_SUBTLE, PULSE_NORMAL -> bubblePulse
             else -> PULSE_BIG
         },
+        bubbleSize = if (bubbleSize.isFinite()) bubbleSize.coerceIn(0.5f, 2f) else 1f,
         bubbleX = bubbleX.coerceAtLeast(-1),
         bubbleY = bubbleY.coerceAtLeast(-1),
         replacements = replacements
@@ -159,6 +162,7 @@ data class Settings(
         put("bubble_keyboard_only", bubbleKeyboardOnly)
         put("bubble_insert_mode", bubbleInsertMode)
         put("bubble_pulse", bubblePulse)
+        put("bubble_size", bubbleSize)
         put("ime_bar", imeBar)
         put("paste_fallback", pasteFallback)
         put("clear_clipboard_after_paste", clearClipboardAfterPaste)
@@ -213,6 +217,7 @@ data class Settings(
                 bubbleKeyboardOnly = raw.optBoolean("bubble_keyboard_only", true),
                 bubbleInsertMode = raw.optString("bubble_insert_mode", INSERT_ACCESSIBILITY),
                 bubblePulse = raw.optString("bubble_pulse", PULSE_BIG),
+                bubbleSize = raw.optDouble("bubble_size", 1.0).toFloat(),
                 imeBar = raw.optBoolean("ime_bar", true),
                 pasteFallback = raw.optBoolean("paste_fallback", true),
                 clearClipboardAfterPaste = raw.optBoolean("clear_clipboard_after_paste", false),

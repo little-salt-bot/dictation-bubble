@@ -152,7 +152,11 @@ class KeyWatcherService : AccessibilityService() {
             Log.i(TAG, "bubble disabled in settings")
             return
         }
-        val view = BubbleView(this, pulseFactor(settings.bubblePulse)) { toggleDictation() }
+        val view = BubbleView(
+            this,
+            pulseFactor(settings.bubblePulse),
+            settings.bubbleSize,
+        ) { toggleDictation() }
         view.onLongPress = { cancelDictation() }
         view.state = DictationBus.state
         view.contentDescription = "Dictate"

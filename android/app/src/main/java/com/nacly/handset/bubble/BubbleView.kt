@@ -29,6 +29,8 @@ class BubbleView(
     context: Context,
     /** How far the icon may swell: 0 is off, 1 is the designed maximum. */
     private val pulse: Float = 1f,
+    /** Size scale: 1 is the designed 28 dp radius, 0.5 is tiny, 2.0 is huge. */
+    private val size: Float = 1f,
     private val onTap: () -> Unit,
 ) : View(context) {
 
@@ -75,12 +77,14 @@ class BubbleView(
     var onLongPress: (() -> Unit)? = null
 
     private val density = resources.displayMetrics.density
-    private val radius = 28f * density
+    /** Density that also carries the size scale, so every drawn part scales together. */
+    private val unit = density * size
+    private val radius = 28f * unit
     // The window fits the largest icon this pulse level can draw, so a small pulse
     // leaves almost no invisible border and the bubble hugs the screen edge.
     private val windowRadius = maxOf(
         radius,
-        radius * (BASE + RISE * pulse) / 2f + 2f * density,
+        radius * (BASE + RISE * pulse) / 2f + 2f * unit,
     )
 
     // bubble_icon.png is 256 px and the visible circle spans 24..207, so the glyph
@@ -95,7 +99,7 @@ class BubbleView(
     private val body = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2.2f * density
+        strokeWidth = 2.2f * unit
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
@@ -140,7 +144,7 @@ class BubbleView(
         }
         val amp = pulse * swell
         // The disc breathes with the icon so the icon never spills outside it.
-        canvas.drawCircle(cx, cy, (radius - 2f * density) * (1f + 0.55f * amp), body)
+        canvas.drawCircle(cx, cy, (radius - 2f * unit) * (1f + 0.55f * amp), body)
 
         val bitmap = icon
         if (bitmap != null) {
@@ -151,7 +155,7 @@ class BubbleView(
 
         if (state == BubbleState.Recording) {
             stroke.color = Color.WHITE
-            canvas.drawCircle(cx, cy, (radius - 4f * density) * (1f + 0.6f * amp), stroke)
+            canvas.drawCircle(cx, cy, (radius - 4f * unit) * (1f + 0.6f * amp), stroke)
         }
     }
 

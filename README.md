@@ -29,7 +29,8 @@ call is the one-time model download.
   - `bubble/DictationService.kt` — microphone foreground service. Owns one
     `AudioCapture` and one `Transcriber` for every take.
   - `bubble/DictationTileService.kt` — Quick Settings tile "Confide".
-  - `bubble/BubbleView.kt` — the floating icon and its three states.
+  - `bubble/BubbleView.kt` — the floating icon and its three states. Settings > Size
+    sets its scale from 50% to 200%.
   - `Transcriber.kt` — three ONNX graphs (Cohere Transcribe 2 Nano), same model
     as the desktop transcriber.
 

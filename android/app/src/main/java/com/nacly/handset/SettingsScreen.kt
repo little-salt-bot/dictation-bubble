@@ -42,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -58,10 +59,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 
 /** Rows are at least this tall, so every row is a 48 dp target even with short text. */
 private val ROW_MIN_HEIGHT = 56.dp
@@ -203,6 +207,15 @@ fun SettingsScreen(
                     onSelect = { onChange(settings.copy(bubblePulse = it)) },
                     hint = "How far the icon swells with your voice. Big runs from 1.15x " +
                         "to 3.10x of the bubble radius.",
+                )
+                RowDivider()
+                SliderRow(
+                    label = "Size",
+                    value = settings.bubbleSize,
+                    range = 0.5f..2f,
+                    steps = 14,
+                    onChange = { onChange(settings.copy(bubbleSize = it)) },
+                    hint = "Tiny to huge. Applies the next time the bubble appears.",
                 )
                 RowDivider()
                 SwitchRow(
@@ -565,6 +578,50 @@ private fun StepperRow(
             enabled = value < range.last,
         ) {
             Text("+", style = MaterialTheme.typography.titleLarge)
+        }
+    }
+}
+
+@Composable
+private fun SliderRow(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    onChange: (Float) -> Unit,
+    hint: String? = null,
+) {
+    // Drag locally and save once the finger lifts, so one drag is one disk write.
+    var drag by remember(value) { mutableStateOf(value) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Text(
+                "${(drag * 100).roundToInt()}%",
+                style = MaterialTheme.typography.bodyLarge,
+                fontFamily = FontFamily.Monospace,
+            )
+        }
+        Slider(
+            value = drag,
+            onValueChange = { drag = it },
+            onValueChangeFinished = { onChange(drag) },
+            valueRange = range,
+            steps = steps,
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { contentDescription = label },
+        )
+        hint?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
