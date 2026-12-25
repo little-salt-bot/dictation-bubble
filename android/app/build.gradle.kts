@@ -22,8 +22,8 @@ android {
         applicationId = "com.nacly.dctbubble"
         minSdk = 28
         targetSdk = 36
-        versionCode = 37
-        versionName = "0.25.0"
+        versionCode = 38
+        versionName = "0.25.1"
         ndk {
             // The phone is arm64; keep the APK from carrying three copies of
             // libonnxruntime.so.

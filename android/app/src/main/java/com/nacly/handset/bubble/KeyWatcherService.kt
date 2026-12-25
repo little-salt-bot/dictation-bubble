@@ -174,22 +174,20 @@ class KeyWatcherService : AccessibilityService() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             alpha = settings.bubbleOpacity
-            gravity = Gravity.TOP or Gravity.START
-            // Saved as the disc's left edge. While recording the window carries
-            // pulse room, so shift it left by that inset to keep the disc still.
-            val inset = (view.windowHalf - view.visibleHalf).toInt()
-            x = if (settings.bubbleX >= 0) settings.bubbleX - inset else (12 * density).toInt() - inset
-            y = if (settings.bubbleY >= 0) {
-                settings.bubbleY - inset
+            // Centre gravity keeps the bubble centred when the window grows for the
+            // pulse. x and y are offsets from the screen centre, so a size change
+            // moves no visible edge.
+            gravity = Gravity.CENTER
+            val metrics = resources.displayMetrics
+            val disc = view.visibleHalf
+            val cx = if (settings.bubbleX >= 0) settings.bubbleX + disc else 12 * density + disc
+            val cy = if (settings.bubbleY >= 0) {
+                settings.bubbleY + disc
             } else {
-                (resources.displayMetrics.heightPixels * 0.30f).toInt() - inset
+                metrics.heightPixels * 0.30f + disc
             }
-        }
-        view.onWindowResize = { oldHalf, newHalf ->
-            val delta = (oldHalf - newHalf).toInt()
-            lp.x += delta
-            lp.y += delta
-            runCatching { wm.updateViewLayout(view, lp) }
+            x = (cx - metrics.widthPixels / 2f).toInt()
+            y = (cy - metrics.heightPixels / 2f).toInt()
         }
         view.onDrag = { dx, dy ->
             lp.x += dx.toInt()
@@ -216,20 +214,16 @@ class KeyWatcherService : AccessibilityService() {
         view: BubbleView,
         wm: WindowManager,
     ) {
-        val screenWidth = resources.displayMetrics.widthPixels
-        // Snap the visible disc, not the window: while recording the window carries
-        // extra pulse room that may hang off the edge.
-        val inset = (view.windowHalf - view.visibleHalf).toInt()
-        val disc = (view.visibleHalf * 2f).toInt()
-        lp.x = if (lp.x + view.width / 2 < screenWidth / 2) {
-            -inset
-        } else {
-            screenWidth - disc - inset
-        }
+        val metrics = resources.displayMetrics
+        // Snap the visible disc centre: with centre gravity the window may carry
+        // pulse room on both sides while the disc stays on the edge.
+        val disc = view.visibleHalf
+        val maxX = metrics.widthPixels / 2f - disc
+        lp.x = (if (lp.x < 0) -maxX else maxX).toInt()
         clampToScreen(lp, view, wm)
         val settings = Settings.load(this).copy(
-            bubbleX = lp.x + inset,
-            bubbleY = lp.y + inset,
+            bubbleX = (lp.x + metrics.widthPixels / 2f - disc).toInt(),
+            bubbleY = (lp.y + metrics.heightPixels / 2f - disc).toInt(),
         )
         Settings.save(this, settings)
         Log.i(TAG, "bubble placed at ${lp.x},${lp.y}")
@@ -241,13 +235,13 @@ class KeyWatcherService : AccessibilityService() {
         wm: WindowManager,
     ) {
         val metrics = resources.displayMetrics
-        val inset = (view.windowHalf - view.visibleHalf).toInt()
-        // Measure the visible disc: the window may hang off the edge by its pulse room.
-        val disc = (view.visibleHalf * 2f).toInt()
-        val maxX = (metrics.widthPixels - disc - inset).coerceAtLeast(-inset)
-        val maxY = (metrics.heightPixels - disc - inset).coerceAtLeast(-inset)
-        val x = lp.x.coerceIn(-inset, maxX)
-        val y = lp.y.coerceIn(-inset, maxY)
+        val disc = view.visibleHalf
+        val halfW = metrics.widthPixels / 2f
+        val halfH = metrics.heightPixels / 2f
+        val maxX = (halfW - disc).coerceAtLeast(0f)
+        val maxY = (halfH - disc).coerceAtLeast(0f)
+        val x = lp.x.coerceIn(-maxX, maxX)
+        val y = lp.y.coerceIn(-maxY, maxY)
         if (x != lp.x || y != lp.y) {
             lp.x = x
             lp.y = y

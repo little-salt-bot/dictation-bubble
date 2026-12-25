@@ -40,10 +40,7 @@ class BubbleView(
                 val before = windowHalf
                 field = value
                 val after = windowHalf
-                if (after != before) {
-                    requestLayout()
-                    onWindowResize?.invoke(before, after)
-                }
+                if (after != before) requestLayout()
                 if (value == BubbleState.Recording) {
                     post { choreographer.postFrameCallback(frame) }
                 } else {
@@ -52,9 +49,6 @@ class BubbleView(
                 invalidate()
             }
         }
-
-    /** Called when the window grows or shrinks for a pulse, in px half-sizes. */
-    var onWindowResize: ((oldHalf: Float, newHalf: Float) -> Unit)? = null
 
     /** How far the icon has swollen with the voice, 0..1, smoothed per frame. */
     private var swell = 0f
