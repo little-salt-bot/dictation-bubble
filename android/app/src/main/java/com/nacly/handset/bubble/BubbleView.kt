@@ -37,10 +37,7 @@ class BubbleView(
     var state: BubbleState = BubbleState.Idle
         set(value) {
             if (field != value) {
-                val before = windowHalf
                 field = value
-                val after = windowHalf
-                if (after != before) onWindowMetricsChanged?.invoke(after)
                 if (value == BubbleState.Recording) {
                     post { choreographer.postFrameCallback(frame) }
                 } else {
@@ -50,8 +47,6 @@ class BubbleView(
             }
         }
 
-    /** Called after a state change changes the window size, in px half-size. */
-    var onWindowMetricsChanged: ((newHalf: Float) -> Unit)? = null
     /** How far the icon has swollen with the voice, 0..1, smoothed per frame. */
     private var swell = 0f
     private val choreographer = Choreographer.getInstance()
@@ -93,8 +88,12 @@ class BubbleView(
     private val discRadius = radius - 2f * unit
     /** Half the window while recording: large enough for the biggest pulse. */
     private val pulseHalf = maxOf(discRadius, radius * (BASE + RISE * pulse) / 2f + 2f * unit)
-    /** Half the window now: the disc at rest, the pulse room only while recording. */
-    val windowHalf: Float get() = if (state == BubbleState.Recording) pulseHalf else discRadius
+    /**
+     * Half the window. The value is fixed for the life of the window: a size change
+     * makes Android animate the overlay frame for about 0.25 s, and that reads as the
+     * bubble jumping when a take starts or stops. The pulse room stays reserved.
+     */
+    val windowHalf: Float get() = pulseHalf
     /** Half the visible disc, so the window hugs the bubble at rest. */
     val visibleHalf: Float get() = discRadius
     private val slop = ViewConfiguration.get(context).scaledTouchSlop

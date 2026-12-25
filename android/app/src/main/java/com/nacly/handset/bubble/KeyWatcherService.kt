@@ -187,20 +187,14 @@ class KeyWatcherService : AccessibilityService() {
             } else {
                 metrics.heightPixels * 0.30f + disc
             }
-            // Set an explicit size and top-left in one layout update. Mixing a
-            // size change with a second position update caused a one-frame jump
-            // as the recording pulse window grew or shrank.
+            // The window size is fixed for its whole life so its frame never moves.
+            // A resize at start or stop makes Android animate the overlay for about
+            // 0.25 s, which shows as the bubble jumping.
             val half = view.windowHalf
             width = (half * 2).toInt()
             height = (half * 2).toInt()
             x = (cx - half).toInt()
             y = (cy - half).toInt()
-        }
-        view.onWindowMetricsChanged = { newHalf ->
-            val currentLp = bubbleLp
-            if (currentLp != null && bubble === view) {
-                resizeBubble(view, currentLp, wm, newHalf)
-            }
         }
         view.onDrag = { dx, dy ->
             lp.x += dx.toInt()
@@ -219,22 +213,6 @@ class KeyWatcherService : AccessibilityService() {
         // A saved spot from another orientation or a smaller screen can be off-screen.
         view.post { clampToScreen(lp, view, wm) }
         Log.i(TAG, "bubble added at ${lp.x},${lp.y}")
-    }
-
-    /** Resize the overlay in one transaction, keeping the visible disc centred. */
-    private fun resizeBubble(
-        view: BubbleView,
-        lp: WindowManager.LayoutParams,
-        wm: WindowManager,
-        newHalf: Float,
-    ) {
-        val cx = lp.x + lp.width / 2f
-        val cy = lp.y + lp.height / 2f
-        lp.width = (newHalf * 2).toInt()
-        lp.height = (newHalf * 2).toInt()
-        lp.x = (cx - newHalf).toInt()
-        lp.y = (cy - newHalf).toInt()
-        runCatching { wm.updateViewLayout(view, lp) }
     }
 
     /** Edge-snaps the bubble, keeps it on screen, and saves the spot for next time. */
