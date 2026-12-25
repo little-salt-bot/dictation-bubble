@@ -9,6 +9,7 @@ import android.os.Looper
 import android.util.Log
 import android.view.Gravity
 import android.view.WindowManager
+
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import com.nacly.handset.Settings
@@ -174,10 +175,10 @@ class KeyWatcherService : AccessibilityService() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             alpha = settings.bubbleOpacity
-            // Centre gravity keeps the bubble centred when the window grows for the
-            // pulse. x and y are offsets from the screen centre, so a size change
-            // moves no visible edge.
-            gravity = Gravity.CENTER
+            // TOP|START keeps the window anchored to the screen, not to the IME
+            // inset frame. The keyboard shown during a take changes that frame,
+            // so centre gravity moved the bubble with it.
+            gravity = Gravity.TOP or Gravity.START
             val metrics = resources.displayMetrics
             val disc = view.visibleHalf
             val cx = if (settings.bubbleX >= 0) settings.bubbleX + disc else 12 * density + disc
@@ -186,8 +187,20 @@ class KeyWatcherService : AccessibilityService() {
             } else {
                 metrics.heightPixels * 0.30f + disc
             }
-            x = (cx - metrics.widthPixels / 2f).toInt()
-            y = (cy - metrics.heightPixels / 2f).toInt()
+            // Set an explicit size and top-left in one layout update. Mixing a
+            // size change with a second position update caused a one-frame jump
+            // as the recording pulse window grew or shrank.
+            val half = view.windowHalf
+            width = (half * 2).toInt()
+            height = (half * 2).toInt()
+            x = (cx - half).toInt()
+            y = (cy - half).toInt()
+        }
+        view.onWindowMetricsChanged = { newHalf ->
+            val currentLp = bubbleLp
+            if (currentLp != null && bubble === view) {
+                resizeBubble(view, currentLp, wm, newHalf)
+            }
         }
         view.onDrag = { dx, dy ->
             lp.x += dx.toInt()
@@ -208,6 +221,22 @@ class KeyWatcherService : AccessibilityService() {
         Log.i(TAG, "bubble added at ${lp.x},${lp.y}")
     }
 
+    /** Resize the overlay in one transaction, keeping the visible disc centred. */
+    private fun resizeBubble(
+        view: BubbleView,
+        lp: WindowManager.LayoutParams,
+        wm: WindowManager,
+        newHalf: Float,
+    ) {
+        val cx = lp.x + lp.width / 2f
+        val cy = lp.y + lp.height / 2f
+        lp.width = (newHalf * 2).toInt()
+        lp.height = (newHalf * 2).toInt()
+        lp.x = (cx - newHalf).toInt()
+        lp.y = (cy - newHalf).toInt()
+        runCatching { wm.updateViewLayout(view, lp) }
+    }
+
     /** Edge-snaps the bubble, keeps it on screen, and saves the spot for next time. */
     private fun snapAndSave(
         lp: WindowManager.LayoutParams,
@@ -215,15 +244,16 @@ class KeyWatcherService : AccessibilityService() {
         wm: WindowManager,
     ) {
         val metrics = resources.displayMetrics
-        // Snap the visible disc centre: with centre gravity the window may carry
-        // pulse room on both sides while the disc stays on the edge.
         val disc = view.visibleHalf
-        val maxX = metrics.widthPixels / 2f - disc
-        lp.x = (if (lp.x < 0) -maxX else maxX).toInt()
+        val half = lp.width / 2f
+        val cx = lp.x + half
+        val cy = lp.y + lp.height / 2f
+        val snappedCx = if (cx < metrics.widthPixels / 2f) disc else metrics.widthPixels - disc
+        lp.x = (snappedCx - half).toInt()
         clampToScreen(lp, view, wm)
         val settings = Settings.load(this).copy(
-            bubbleX = (lp.x + metrics.widthPixels / 2f - disc).toInt(),
-            bubbleY = (lp.y + metrics.heightPixels / 2f - disc).toInt(),
+            bubbleX = (snappedCx - disc).toInt(),
+            bubbleY = (cy - disc).toInt(),
         )
         Settings.save(this, settings)
         Log.i(TAG, "bubble placed at ${lp.x},${lp.y}")
@@ -236,12 +266,14 @@ class KeyWatcherService : AccessibilityService() {
     ) {
         val metrics = resources.displayMetrics
         val disc = view.visibleHalf
-        val halfW = metrics.widthPixels / 2f
-        val halfH = metrics.heightPixels / 2f
-        val maxX = (halfW - disc).coerceAtLeast(0f)
-        val maxY = (halfH - disc).coerceAtLeast(0f)
-        val x = lp.x.coerceIn(-maxX.toInt(), maxX.toInt())
-        val y = lp.y.coerceIn(-maxY.toInt(), maxY.toInt())
+        val halfW = lp.width / 2f
+        val halfH = lp.height / 2f
+        val maxCx = (metrics.widthPixels - disc).coerceAtLeast(disc)
+        val maxCy = (metrics.heightPixels - disc).coerceAtLeast(disc)
+        val cx = (lp.x + halfW).coerceIn(disc, maxCx)
+        val cy = (lp.y + halfH).coerceIn(disc, maxCy)
+        val x = (cx - halfW).toInt()
+        val y = (cy - halfH).toInt()
         if (x != lp.x || y != lp.y) {
             lp.x = x
             lp.y = y
