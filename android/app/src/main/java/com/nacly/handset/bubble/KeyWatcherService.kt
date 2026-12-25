@@ -173,16 +173,23 @@ class KeyWatcherService : AccessibilityService() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
         ).apply {
+            alpha = settings.bubbleOpacity
             gravity = Gravity.TOP or Gravity.START
-            // Saved as the disc's left edge, so the invisible window border never
-            // pushes the saved value negative.
-            val margin = view.windowMargin.toInt()
-            x = if (settings.bubbleX >= 0) settings.bubbleX - margin else (12 * density).toInt()
+            // Saved as the disc's left edge. While recording the window carries
+            // pulse room, so shift it left by that inset to keep the disc still.
+            val inset = (view.windowHalf - view.visibleHalf).toInt()
+            x = if (settings.bubbleX >= 0) settings.bubbleX - inset else (12 * density).toInt() - inset
             y = if (settings.bubbleY >= 0) {
-                settings.bubbleY - margin
+                settings.bubbleY - inset
             } else {
-                (resources.displayMetrics.heightPixels * 0.30f).toInt()
+                (resources.displayMetrics.heightPixels * 0.30f).toInt() - inset
             }
+        }
+        view.onWindowResize = { oldHalf, newHalf ->
+            val delta = (oldHalf - newHalf).toInt()
+            lp.x += delta
+            lp.y += delta
+            runCatching { wm.updateViewLayout(view, lp) }
         }
         view.onDrag = { dx, dy ->
             lp.x += dx.toInt()
@@ -210,18 +217,19 @@ class KeyWatcherService : AccessibilityService() {
         wm: WindowManager,
     ) {
         val screenWidth = resources.displayMetrics.widthPixels
-        // Snap the disc, not the window: the window carries an invisible border that
-        // grows with the pulse level.
-        val margin = view.windowMargin.toInt()
+        // Snap the visible disc, not the window: while recording the window carries
+        // extra pulse room that may hang off the edge.
+        val inset = (view.windowHalf - view.visibleHalf).toInt()
+        val disc = (view.visibleHalf * 2f).toInt()
         lp.x = if (lp.x + view.width / 2 < screenWidth / 2) {
-            -margin
+            -inset
         } else {
-            screenWidth - view.width + margin
+            screenWidth - disc - inset
         }
         clampToScreen(lp, view, wm)
         val settings = Settings.load(this).copy(
-            bubbleX = lp.x + margin,
-            bubbleY = lp.y + margin,
+            bubbleX = lp.x + inset,
+            bubbleY = lp.y + inset,
         )
         Settings.save(this, settings)
         Log.i(TAG, "bubble placed at ${lp.x},${lp.y}")
@@ -233,13 +241,13 @@ class KeyWatcherService : AccessibilityService() {
         wm: WindowManager,
     ) {
         val metrics = resources.displayMetrics
-        val margin = view.windowMargin.toInt()
-        // Measure the disc: the window may hang off the edge by its invisible border.
-        val disc = if (view.width > 0) view.width - 2 * margin else (56 * metrics.density).toInt()
-        val maxX = (metrics.widthPixels - disc - margin).coerceAtLeast(-margin)
-        val maxY = (metrics.heightPixels - disc - margin).coerceAtLeast(-margin)
-        val x = lp.x.coerceIn(-margin, maxX)
-        val y = lp.y.coerceIn(-margin, maxY)
+        val inset = (view.windowHalf - view.visibleHalf).toInt()
+        // Measure the visible disc: the window may hang off the edge by its pulse room.
+        val disc = (view.visibleHalf * 2f).toInt()
+        val maxX = (metrics.widthPixels - disc - inset).coerceAtLeast(-inset)
+        val maxY = (metrics.heightPixels - disc - inset).coerceAtLeast(-inset)
+        val x = lp.x.coerceIn(-inset, maxX)
+        val y = lp.y.coerceIn(-inset, maxY)
         if (x != lp.x || y != lp.y) {
             lp.x = x
             lp.y = y

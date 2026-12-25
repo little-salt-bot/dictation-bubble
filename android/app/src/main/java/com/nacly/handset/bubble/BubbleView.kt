@@ -37,11 +37,24 @@ class BubbleView(
     var state: BubbleState = BubbleState.Idle
         set(value) {
             if (field != value) {
+                val before = windowHalf
                 field = value
-                if (value == BubbleState.Recording) post { choreographer.postFrameCallback(frame) }
+                val after = windowHalf
+                if (after != before) {
+                    requestLayout()
+                    onWindowResize?.invoke(before, after)
+                }
+                if (value == BubbleState.Recording) {
+                    post { choreographer.postFrameCallback(frame) }
+                } else {
+                    swell = 0f
+                }
                 invalidate()
             }
         }
+
+    /** Called when the window grows or shrinks for a pulse, in px half-sizes. */
+    var onWindowResize: ((oldHalf: Float, newHalf: Float) -> Unit)? = null
 
     /** How far the icon has swollen with the voice, 0..1, smoothed per frame. */
     private var swell = 0f
@@ -80,21 +93,14 @@ class BubbleView(
     /** Density that also carries the size scale, so every drawn part scales together. */
     private val unit = density * size
     private val radius = 28f * unit
-    // The window fits the largest icon this pulse level can draw, so a small pulse
-    // leaves almost no invisible border and the bubble hugs the screen edge.
-    private val windowRadius = maxOf(
-        radius,
-        radius * (BASE + RISE * pulse) / 2f + 2f * unit,
-    )
-
-    // bubble_icon.png is 256 px and the visible circle spans 24..207, so the glyph
-    // fills 184/256 of the bitmap. Snap measures that visible circle, not the dark
-    // plate behind it, so the bubble sits on the screen edge.
-    private val restSide get() = radius * BASE
-    private val glyphHalf get() = restSide * (184f / 256f) / 2f
-
-    /** Invisible border between the visible bubble and the window edge. */
-    val windowMargin: Float get() = windowRadius - glyphHalf
+    /** Radius of the visible dark disc at rest. */
+    private val discRadius = radius - 2f * unit
+    /** Half the window while recording: large enough for the biggest pulse. */
+    private val pulseHalf = maxOf(discRadius, radius * (BASE + RISE * pulse) / 2f + 2f * unit)
+    /** Half the window now: the disc at rest, the pulse room only while recording. */
+    val windowHalf: Float get() = if (state == BubbleState.Recording) pulseHalf else discRadius
+    /** Half the visible disc, so the window hugs the bubble at rest. */
+    val visibleHalf: Float get() = discRadius
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private val body = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -130,7 +136,7 @@ class BubbleView(
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val size = (windowRadius * 2f).toInt()
+        val size = (windowHalf * 2f).toInt()
         setMeasuredDimension(size, size)
     }
 
@@ -144,7 +150,7 @@ class BubbleView(
         }
         val amp = pulse * swell
         // The disc breathes with the icon so the icon never spills outside it.
-        canvas.drawCircle(cx, cy, (radius - 2f * unit) * (1f + 0.55f * amp), body)
+        canvas.drawCircle(cx, cy, discRadius * (1f + 0.55f * amp), body)
 
         val bitmap = icon
         if (bitmap != null) {

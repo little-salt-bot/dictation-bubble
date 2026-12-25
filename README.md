@@ -30,7 +30,7 @@ call is the one-time model download.
     `AudioCapture` and one `Transcriber` for every take.
   - `bubble/DictationTileService.kt` — Quick Settings tile "Confide".
   - `bubble/BubbleView.kt` — the floating icon and its three states. Settings > Size
-    sets its scale from 50% to 200%.
+    sets its scale from 50% to 350% and Settings > Opacity sets it from 10% to 100%.
   - `Transcriber.kt` — three ONNX graphs (Cohere Transcribe 2 Nano), same model
     as the desktop transcriber.
 

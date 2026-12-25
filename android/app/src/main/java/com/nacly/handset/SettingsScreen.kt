@@ -212,10 +212,19 @@ fun SettingsScreen(
                 SliderRow(
                     label = "Size",
                     value = settings.bubbleSize,
-                    range = 0.5f..2f,
-                    steps = 14,
+                    range = 0.5f..3.5f,
+                    steps = 29,
                     onChange = { onChange(settings.copy(bubbleSize = it)) },
                     hint = "Tiny to huge. Applies the next time the bubble appears.",
+                )
+                RowDivider()
+                SliderRow(
+                    label = "Opacity",
+                    value = settings.bubbleOpacity,
+                    range = 0.1f..1f,
+                    steps = 8,
+                    onChange = { onChange(settings.copy(bubbleOpacity = it)) },
+                    hint = "Faint to solid. Applies the next time the bubble appears.",
                 )
                 RowDivider()
                 SwitchRow(
