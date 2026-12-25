@@ -240,8 +240,8 @@ class KeyWatcherService : AccessibilityService() {
         val halfH = metrics.heightPixels / 2f
         val maxX = (halfW - disc).coerceAtLeast(0f)
         val maxY = (halfH - disc).coerceAtLeast(0f)
-        val x = lp.x.coerceIn(-maxX, maxX)
-        val y = lp.y.coerceIn(-maxY, maxY)
+        val x = lp.x.coerceIn(-maxX.toInt(), maxX.toInt())
+        val y = lp.y.coerceIn(-maxY.toInt(), maxY.toInt())
         if (x != lp.x || y != lp.y) {
             lp.x = x
             lp.y = y
